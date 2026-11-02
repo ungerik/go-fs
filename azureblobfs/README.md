@@ -186,8 +186,9 @@ are deleted with it:
     precondition error against the copy Azure already completed, `Move`
     verifies the destination matches the source copy (source blob, size,
     `Content-MD5`, and completion time) and continues.
-- **Touch.** Updates modification time by re-setting blob metadata, preserving
-  metadata (including key casing), content headers, and content. For a missing
+- **Touch.** Updates modification time by re-setting the blob's content
+  headers (Set Blob Properties), preserving them, the metadata (including key
+  casing), and the content. For a missing
   path, `Touch` creates an empty blob conditionally so a concurrently created
   blob is never overwritten.
 - **Permissions and links.** Access is governed by Azure roles and SAS tokens;
@@ -206,7 +207,7 @@ The tests run the go-fs conformance suite against
 (`mcr.microsoft.com/azure-storage/azurite`), along with tests for container
 SAS tokens, streaming writers, ETag-pinned moves, snapshot handling, and
 error redaction. Azurite lowercases metadata keys, so metadata case
-preservation in `Touch` is only exercised on Azure.
+preservation in `Touch` is only exercised on a real account (see below).
 
 Docker is required for most tests. They are skipped when Docker is
 unavailable (the `docker` command is missing or `docker info` fails). When
@@ -217,6 +218,19 @@ redaction, writers) always run.
 
 ```bash
 go test ./...
+```
+
+To run the same tests against a real storage account instead of Azurite,
+set `GOFS_AZURE_TEST_CONNECTION_STRING` to a connection string with the
+account key (the tests create SAS tokens with it). The tests then run in a
+new container named `gofs-test-<random>`, which is deleted at the end of the
+run. Use an account without hierarchical namespace. Where Azurite and
+Azure answer differently, like 412 `ConditionNotMet` of Azurite and 404
+`BlobNotFound` of Azure for a delete pinned with `If-Match` of a missing
+blob, the tests expect the answer of the server they run against.
+
+```bash
+GOFS_AZURE_TEST_CONNECTION_STRING='DefaultEndpointsProtocol=https;AccountName=…;AccountKey=…;EndpointSuffix=core.windows.net' go test ./...
 ```
 
 ## See also
