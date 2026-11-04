@@ -34,9 +34,9 @@ The rules for the destination:
   `MakeAllDirs` first.
 - **A failed upload commits nothing.** When reading the source fails or the
   context is canceled, a destination writer that implements `fs.WriteAborter`,
-  like an S3, Azure, Dropbox, WebDAV or FTP upload, is aborted, so no partial
-  data replaces an existing file. Local, in-memory, SFTP and SMB files are
-  written in place, so a failed copy can leave them partial.
+  like an S3, Azure, Dropbox, OneDrive, WebDAV or FTP upload, is aborted, so no
+  partial data replaces an existing file. Local, in-memory, SFTP and SMB files
+  are written in place, so a failed copy can leave them partial.
 
 When source and destination are on the same file system and it implements
 `CopyFileSystem`, the copy runs server-side — S3, Azure, Dropbox, and WebDAV
