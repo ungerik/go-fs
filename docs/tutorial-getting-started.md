@@ -22,7 +22,7 @@ Create a directory and initialise a module:
 ```bash
 mkdir gofs-tutorial && cd gofs-tutorial
 go mod init example.com/gofs-tutorial
-go get unger.software/go-fs@v1.0.0-rc.9
+go get unger.software/go-fs
 ```
 
 Create `main.go`:
@@ -190,11 +190,11 @@ resolves to the invalid file system, never to a local path.**
 
 ## Step 4: Read a file from a GitHub repository
 
-A git repository is a file system too. Get the `gitfs` module, which is new
-in v1.0.0-rc.8, together with the core module at the same version:
+A git repository is a file system too. Get the `gitfs` module together
+with the core module at the same version:
 
 ```bash
-go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/gitfs@v1.0.0-rc.9
+go get unger.software/go-fs unger.software/go-fs/gitfs
 ```
 
 Add it to the imports:

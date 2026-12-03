@@ -17,14 +17,14 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1
 	golang.org/x/crypto v0.59.0
 	golang.org/x/oauth2 v0.38.0
-	unger.software/go-fs v1.0.0-rc.9
-	unger.software/go-fs/azureblobfs v1.0.0-rc.9
-	unger.software/go-fs/dropboxfs v1.0.0-rc.9
-	unger.software/go-fs/ftpfs v1.0.0-rc.9
-	unger.software/go-fs/s3fs v1.0.0-rc.9
-	unger.software/go-fs/sftpfs v1.0.0-rc.9
-	unger.software/go-fs/smbfs v1.0.0-rc.9
-	unger.software/go-fs/webdavfs v1.0.0-rc.9
+	unger.software/go-fs v1.0.0
+	unger.software/go-fs/azureblobfs v1.0.0
+	unger.software/go-fs/dropboxfs v1.0.0
+	unger.software/go-fs/ftpfs v1.0.0
+	unger.software/go-fs/s3fs v1.0.0
+	unger.software/go-fs/sftpfs v1.0.0
+	unger.software/go-fs/smbfs v1.0.0
+	unger.software/go-fs/webdavfs v1.0.0
 )
 
 require (

@@ -8,7 +8,7 @@ go-fs
 [![GitHub release](https://img.shields.io/github/v/release/ungerik/go-fs?include_prereleases)](https://github.com/ungerik/go-fs/releases)
 
 > [!IMPORTANT]
-> **New import path: `unger.software/go-fs`** since v1.0.0-rc.9.
+> **New import path: `unger.software/go-fs`** since v1.0.0.
 > Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs`. The code stays in this GitHub repository;
 > replace the old path in your imports and `go.mod`.
 
@@ -21,22 +21,19 @@ Install
 -------
 
 ```bash
-go get unger.software/go-fs@v1.0.0-rc.9
+go get unger.software/go-fs
 ```
 
-Requires Go 1.26 or newer. v1.0.0-rc.9 is the release candidate for v1.0.0,
-which freezes the v1 API. Until v1.0.0 is tagged, give the version: `go get`
-without one picks v0.1.0, the highest release tag, which is a version of the
-old module path and fails; [docs/MIGRATION_v1.md](docs/MIGRATION_v1.md)
-covers the upgrade from v0.x.
+Requires Go 1.26 or newer. v1.0.0 freezes the v1 API;
+[docs/MIGRATION_v1.md](docs/MIGRATION_v1.md) covers the upgrade from v0.x.
 
 `httpfs`, `zipfs`, `tarfs` and `multipartfs` come with the core module. The
 network backends are modules of their own: get the ones you use together
 with the core module, at the same version.
 
 ```bash
-go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/s3fs@v1.0.0-rc.9 # or azureblobfs, sftpfs, ftpfs, smbfs, webdavfs, dropboxfs
-go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/gitfs@v1.0.0-rc.9 # gitfs is new in v1.0.0-rc.8
+go get unger.software/go-fs unger.software/go-fs/s3fs # or azureblobfs, sftpfs, ftpfs, smbfs, webdavfs, dropboxfs
+go get unger.software/go-fs unger.software/go-fs/gitfs
 ```
 
 Example

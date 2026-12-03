@@ -1,7 +1,7 @@
 # S3 File System
 
 > [!IMPORTANT]
-> **New import path: `unger.software/go-fs/s3fs`** since v1.0.0-rc.9.
+> **New import path: `unger.software/go-fs/s3fs`** since v1.0.0.
 > Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/s3fs`. The code stays in this GitHub repository;
 > replace the old path in your imports and `go.mod`.
 
@@ -18,7 +18,7 @@ service refuses to copy them on the server.
 Get the backend together with the go-fs core module, at the same version:
 
 ```bash
-go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/s3fs@v1.0.0-rc.9
+go get unger.software/go-fs unger.software/go-fs/s3fs
 ```
 
 ## Usage
@@ -233,9 +233,13 @@ What else to know about the services:
   [transfer manager](https://pkg.go.dev/github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager).
   `ReadAll` downloads objects from `MultipartDownloadThreshold` on with
   concurrent range requests (all with the ETag of the object, so they read
-  one version), `WriteAll` uploads from `MultipartUploadThreshold` on in
-  parts. `OpenReader` streams the object body. `OpenWriter` streams the
-  written data into an upload: up to `MultipartUploadThreshold` it is
+  one version), except objects with a `Content-Encoding`: a service can send
+  other data than the stored object for them, like the decompressed data
+  that Google Cloud Storage sends of an object with `Content-Encoding: gzip`
+  while it ignores the range, so `ReadAll` reads them with one request and
+  returns the data that `OpenReader` streams. `WriteAll` uploads from
+  `MultipartUploadThreshold` on in parts. `OpenReader` streams the object
+  body. `OpenWriter` streams the written data into an upload: up to `MultipartUploadThreshold` it is
   buffered and uploaded on `Close`, beyond that it is uploaded in parts while
   it is written, so memory stays bounded. The object only appears or changes
   when `Close` completes the upload. The writers implement

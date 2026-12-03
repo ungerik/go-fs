@@ -1,12 +1,12 @@
 # TODOS
 
-Open work after the v1.0 pre-release fixes of 2026-10-25. The release items
-come first; everything else is additive or internal, so it can land in a
-v1.x release without breaking the v1.0 API. The decisions that freeze with
+Open work after v1.0.0. The release checks that v1.0.0 shipped without come
+first; everything else is additive or internal, so it can land in a v1.x
+release without breaking the v1.0 API. The decisions that freeze with
 v1.0.0 are recorded in `CHANGELOG.md`, `docs/MIGRATION_v1.md` and the
 reference docs in `docs/`.
 
-## Release v1.0.0
+## Release checks after v1.0.0
 
 ### Verify azureblobfs against real Azure
 
@@ -118,25 +118,6 @@ empty" while the conformance suite requires the scheme.
   clean for every module.
 - `grep -rn 'TODO\|FIXME' --include='*.go'` returns nothing unaddressed; no
   commented-out code blocks remain.
-
-**Effort:** S
-**Priority:** P0
-**Depends on:** The other release items
-
-### Release v1.0.0
-
-**What:** CHANGELOG `[1.0.0]`, `VERSION` = `v1.0.0` followed by
-`./gofs-require.sh` as the last edit of the release PR, the MIGRATION intro
-names v1.0.0 instead of the rc, the `go get` lines in the Markdown files
-drop their `@v1.0.0-rc.9` pins (`grep -rn '@v1.0.0-rc.9' --include='*.md'`)
-and the README drops the note that plain `go get` installs v0.1.0, then tag
-all modules with
-`tag-release.sh` after the merge (never the `tools` module).
-
-**Why:** The release itself.
-
-**Context:** `tag-release.sh` creates the lockstep tags and the GitHub
-release from the CHANGELOG section.
 
 **Effort:** S
 **Priority:** P0
@@ -861,76 +842,6 @@ a raw `@` in the path.
 
 ## gitfs
 
-### Saturate the MaxObjectSize arithmetic of gitfs
-
-**What:** `New` computes `maxObjectSize+pack.ObjectOverhead` and the pack
-reader `int64(resultSize)+ObjectOverhead`; both overflow when
-`Options.MaxObjectSize` is set within 255 of `math.MaxInt64`, a plausible
-way to ask for "unlimited". `MaxFetchSize` then falls back to 1 GiB, and a
-delta claiming a result size near the limit gets a negative reservation
-that skips `MaxTotalSize` before `ApplyDelta` allocates it.
-
-**Why:** A configuration value turns into a smaller limit or a panic.
-
-**Context:** Found by the fix-check of the v1.0.0-rc.8 ship. Saturate:
-`min(maxObjectSize, math.MaxInt64-pack.ObjectOverhead)+pack.ObjectOverhead`,
-and check `size > limit-ObjectOverhead` in `reserve` before adding.
-
-**Effort:** S
-**Priority:** P1
-**Depends on:** None
-
-### Reject the NTFS and HFS+ aliases of .git in gitfs names
-
-**What:** `isValidName` hides `.git` in any case, but not the names git
-rejects under `core.protectNTFS` and `core.protectHFS`: `.git.`, `.git `
-with a trailing space, `git~1`, `.git::$INDEX_ALLOCATION` and `.git` with
-code points HFS+ ignores.
-
-**Why:** Copying a hostile repository with go-fs onto a local disk on
-Windows or macOS can create a `.git` directory with hooks or a config.
-
-**Context:** Found by the security specialist and the adversarial review of
-the v1.0.0-rc.8 ship. Mirror git's `verify_path` rules, or narrow the claim
-of the package doc that names of a checkout are hidden.
-
-**Effort:** S
-**Priority:** P1
-**Depends on:** None
-
-### Build the FileInfos of a gitfs listing one at a time
-
-**What:** `listDir` builds the FileInfo of every match before the first
-callback, so a recursive listing holds all full paths at once.
-
-**Why:** A deep chain with a file on every level costs memory with the
-square of its depth; the path limit of 4096 bytes bounds each path, not
-their number.
-
-**Context:** Found by the red team of the v1.0.0-rc.8 ship. Load the sizes
-of the matches, then build each FileInfo right before its callback.
-
-**Effort:** S
-**Priority:** P1
-**Depends on:** None
-
-### Give the gitfs methods without a context a timeout
-
-**What:** `Stat`, `Exists` and `OpenReader` use the context of the file
-system, which only `Close` cancels, and the default `http.DefaultClient`
-has no timeout.
-
-**Why:** A stalled server blocks them until `Close`, and `Stat` and
-`Exists` hold the load lock meanwhile, which stalls other tree loads.
-
-**Context:** Found by the adversarial review of the v1.0.0-rc.8 ship.
-Either apply a default timeout to the requests of these methods or document
-that `Options.HTTPClient` should set one.
-
-**Effort:** S
-**Priority:** P1
-**Depends on:** None
-
 ### Test the size of a gitfs file that joins an in-flight fetch
 
 **What:** `readBlob` sets the size of a file whose blob another file is
@@ -998,6 +909,114 @@ the README workaround once a signed release is out.
 Application certificate
 
 ## Completed
+
+### Release v1.0.0
+
+**What:** CHANGELOG `[1.0.0]`, `VERSION` = `v1.0.0` followed by
+`./gofs-require.sh` as the last edit of the release PR, the MIGRATION intro
+names v1.0.0 instead of the rc, the `go get` lines in the Markdown files
+drop their `@v1.0.0-rc.9` pins
+and the README drops the note that plain `go get` installs v0.1.0, then tag
+all modules with
+`tag-release.sh` after the merge (never the `tools` module).
+
+**Why:** The release itself.
+
+**Context:** `tag-release.sh` creates the lockstep tags and the GitHub
+release from the CHANGELOG section.
+
+Done: v1.0.0 was released straight after v1.0.0-rc.8, without tagging
+v1.0.0-rc.9, the first version of the module path `unger.software/go-fs`
+that the release PR prepared. Released without the other items of the
+release checks, which remain open.
+
+**Effort:** S
+**Priority:** P0
+**Depends on:** The other release items
+**Completed:** v1.0.0 (2026-12-03)
+
+
+### Saturate the MaxObjectSize arithmetic of gitfs
+
+**What:** `New` computes `maxObjectSize+pack.ObjectOverhead` and the pack
+reader `int64(resultSize)+ObjectOverhead`; both overflow when
+`Options.MaxObjectSize` is set within 255 of `math.MaxInt64`, a plausible
+way to ask for "unlimited". `MaxFetchSize` then falls back to 1 GiB, and a
+delta claiming a result size near the limit gets a negative reservation
+that skips `MaxTotalSize` before `ApplyDelta` allocates it.
+
+**Why:** A configuration value turns into a smaller limit or a panic.
+
+**Context:** Found by the fix-check of the v1.0.0-rc.8 ship. Saturate:
+`min(maxObjectSize, math.MaxInt64-pack.ObjectOverhead)+pack.ObjectOverhead`,
+and check `size > limit-ObjectOverhead` in `reserve` before adding.
+
+Done: `New` caps `MaxObjectSize` at `math.MaxInt64-pack.ObjectOverhead`, so `MaxFetchSize` and the raw download limit of the GitHub shortcut don't overflow, and the `reserve` of `pack.Read` adds `ObjectOverhead` after comparing against the remaining total instead of before (`TestReadErrors/DeltaResultSizeNearMaxInt64` panicked with `makeslice: cap out of range` before, `TestLimits/MaxObjectSizeMaxInt64`).
+
+**Effort:** S
+**Priority:** P1
+**Depends on:** None
+**Completed:** v1.0.0 (2026-12-03)
+
+### Reject the NTFS and HFS+ aliases of .git in gitfs names
+
+**What:** `isValidName` hides `.git` in any case, but not the names git
+rejects under `core.protectNTFS` and `core.protectHFS`: `.git.`, `.git `
+with a trailing space, `git~1`, `.git::$INDEX_ALLOCATION` and `.git` with
+code points HFS+ ignores.
+
+**Why:** Copying a hostile repository with go-fs onto a local disk on
+Windows or macOS can create a `.git` directory with hooks or a config.
+
+**Context:** Found by the security specialist and the adversarial review of
+the v1.0.0-rc.8 ship. Mirror git's `verify_path` rules, or narrow the claim
+of the package doc that names of a checkout are hidden.
+
+Done: `isDotGitAlias` mirrors `is_ntfs_dotgit` and `is_hfs_dotgit` of git: it drops the code points HFS+ ignores, cuts an NTFS stream at `:`, trims trailing dots and spaces and compares with `.git` and `git~1` in any case (`TestIsValidName`, `TestEntries`). The package doc and the README list the names.
+
+**Effort:** S
+**Priority:** P1
+**Depends on:** None
+**Completed:** v1.0.0 (2026-12-03)
+
+### Build the FileInfos of a gitfs listing one at a time
+
+**What:** `listDir` builds the FileInfo of every match before the first
+callback, so a recursive listing holds all full paths at once.
+
+**Why:** A deep chain with a file on every level costs memory with the
+square of its depth; the path limit of 4096 bytes bounds each path, not
+their number.
+
+**Context:** Found by the red team of the v1.0.0-rc.8 ship. Load the sizes
+of the matches, then build each FileInfo right before its callback.
+
+Done: `listDir` builds each FileInfo right before its callback, after loading the sizes of all matches.
+
+**Effort:** S
+**Priority:** P1
+**Depends on:** None
+**Completed:** v1.0.0 (2026-12-03)
+
+### Give the gitfs methods without a context a timeout
+
+**What:** `Stat`, `Exists` and `OpenReader` use the context of the file
+system, which only `Close` cancels, and the default `http.DefaultClient`
+has no timeout.
+
+**Why:** A stalled server blocks them until `Close`, and `Stat` and
+`Exists` hold the load lock meanwhile, which stalls other tree loads.
+
+**Context:** Found by the adversarial review of the v1.0.0-rc.8 ship.
+Either apply a default timeout to the requests of these methods or document
+that `Options.HTTPClient` should set one.
+
+Done: `Options.Timeout`, `DefaultTimeout` 10 minutes, negative for none, limits `Stat`, `Exists` and `OpenReader` with all their requests through `methodContext` (`TestTimeout`).
+
+**Effort:** S
+**Priority:** P1
+**Depends on:** None
+**Completed:** v1.0.0 (2026-12-03)
 
 ### Don't trust the S3 paginator on a truncated page without a token
 

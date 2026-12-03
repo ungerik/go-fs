@@ -1,7 +1,7 @@
 # Tar File System
 
 > [!IMPORTANT]
-> **New import path: `unger.software/go-fs/tarfs`** since v1.0.0-rc.9.
+> **New import path: `unger.software/go-fs/tarfs`** since v1.0.0.
 > Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/tarfs`. The code stays in this GitHub repository;
 > replace the old path in your imports and `go.mod`.
 

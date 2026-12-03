@@ -827,9 +827,14 @@ func (s *fileSystem) OpenReader(filePath string) (io.ReadCloser, error) {
 	return out.Body, nil
 }
 
-// ReadAll returns the content of an object.
+// ReadAll returns the content of an object, the data that OpenReader streams.
 // Objects of at least Options.MultipartDownloadThreshold bytes
-// are downloaded with concurrent range requests.
+// are downloaded with concurrent range requests, unless they have a
+// Content-Encoding: a service can send other data than the stored object
+// for them, like the decompressed data of an object with Content-Encoding
+// gzip that Google Cloud Storage sends to a client that doesn't accept
+// gzip, which the SDK doesn't, without Content-Length and ignoring Range.
+// A ranged download whose size differs from HeadObject returns an error.
 func (s *fileSystem) ReadAll(ctx context.Context, filePath string) ([]byte, error) {
 	client, err := s.getClient()
 	if err != nil {
@@ -856,12 +861,12 @@ func (s *fileSystem) ReadAll(ctx context.Context, filePath string) ([]byte, erro
 		return nil, err
 	}
 	size := aws.ToInt64(head.ContentLength)
-	if size >= s.downloadThreshold {
+	if size >= s.downloadThreshold && aws.ToString(head.ContentEncoding) == "" {
 		if size > math.MaxInt {
 			return nil, fmt.Errorf("s3fs: %s is too large to read into memory", s.file(k))
 		}
 		buf := make(writeAtBuffer, size)
-		_, err = s.transfer.DownloadObject(ctx, &transfermanager.DownloadObjectInput{
+		out, err := s.transfer.DownloadObject(ctx, &transfermanager.DownloadObjectInput{
 			Bucket:   &s.bucketName,
 			Key:      &k,
 			WriterAt: buf,
@@ -873,6 +878,10 @@ func (s *fileSystem) ReadAll(ctx context.Context, filePath string) ([]byte, erro
 				return nil, s.notExistError(filePath)
 			}
 			return nil, err
+		}
+		if n := aws.ToInt64(out.ContentLength); n != size {
+			// The rest of buf would be zeros
+			return nil, fmt.Errorf("s3fs: the download of %s is not the stored object: %d bytes instead of the %d of HeadObject", s.file(k), n, size)
 		}
 		return buf, nil
 	}
@@ -887,9 +896,11 @@ func (s *fileSystem) ReadAll(ctx context.Context, filePath string) ([]byte, erro
 		return nil, err
 	}
 	defer out.Body.Close()
-	// The size of HeadObject is below the multipart download threshold,
-	// which bounds the buffer. It is only a hint, because the object can
-	// be replaced after HeadObject. ctx cancels reading the body.
+	// The size of HeadObject is below the multipart download threshold, or
+	// the stored size of an object with a Content-Encoding, which the ranged
+	// download would allocate too. It is only a hint, because the object can
+	// be replaced after HeadObject and the service can send other data for a
+	// Content-Encoding. ctx cancels reading the body.
 	hint := bytes.MinRead
 	if size > 0 && size <= math.MaxInt-bytes.MinRead {
 		hint += int(size)

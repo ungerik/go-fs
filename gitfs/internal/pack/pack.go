@@ -96,11 +96,13 @@ func Read(r io.Reader, format object.Format, limits Limits) (map[object.OID]*Obj
 		totalSize int64
 		z         io.ReadCloser // the zlib reader that inflate resets for every object
 	)
+	// reserve counts size and ObjectOverhead against MaxTotalSize,
+	// without overflowing for a size near math.MaxInt64
 	reserve := func(offset, size int64) error {
-		if size > limits.MaxTotalSize-totalSize {
+		if size > limits.MaxTotalSize-totalSize-ObjectOverhead {
 			return fmt.Errorf("packfile object at offset %d exceeds the total size limit %d of a packfile: %w", offset, limits.MaxTotalSize, ErrTooLarge)
 		}
-		totalSize += size
+		totalSize += size + ObjectOverhead
 		return nil
 	}
 	for range count {
@@ -134,7 +136,7 @@ func Read(r io.Reader, format object.Format, limits Limits) (map[object.OID]*Obj
 		if size > limits.MaxObjectSize {
 			return nil, &ObjectTooLargeError{Offset: offset, Type: typ, Size: size, Limit: limits.MaxObjectSize}
 		}
-		err = reserve(offset, size+ObjectOverhead)
+		err = reserve(offset, size)
 		if err != nil {
 			return nil, err
 		}
@@ -192,7 +194,7 @@ func Read(r io.Reader, format object.Format, limits Limits) (map[object.OID]*Obj
 			}
 			if resultSize <= uint64(limits.MaxObjectSize) { //#nosec G115 -- the limit is not negative
 				// Larger results are rejected by ApplyDelta
-				err = reserve(p.offset, int64(resultSize)+ObjectOverhead) //#nosec G115 -- checked against the limit
+				err = reserve(p.offset, int64(resultSize)) //#nosec G115 -- checked against the limit
 				if err != nil {
 					return nil, err
 				}

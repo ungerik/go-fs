@@ -2,6 +2,7 @@ package gitfs
 
 import (
 	"net/http"
+	"time"
 )
 
 const (
@@ -11,6 +12,8 @@ const (
 	DefaultMaxObjectSize = 1 << 30
 	// DefaultMaxFetchSize is the default of Options.MaxFetchSize.
 	DefaultMaxFetchSize = 1 << 30
+	// DefaultTimeout is the default of Options.Timeout.
+	DefaultTimeout = 10 * time.Minute
 )
 
 // Options for New. The zero value and nil use the defaults.
@@ -52,6 +55,13 @@ type Options struct {
 	// first path is accessed, which fails for a commit whose files are
 	// larger in total.
 	MaxFetchSize int64
+
+	// Timeout limits the methods without a context argument, Stat, Exists
+	// and OpenReader, with all requests they make, because the
+	// http.DefaultClient has no timeout and a stalled server would block
+	// them until Close. DefaultTimeout if zero, a negative value disables
+	// the limit. The methods with a context are limited by their context.
+	Timeout time.Duration
 
 	// github replaces the endpoints of the GitHub shortcuts
 	// for tests, also for repositories that are not on github.com.

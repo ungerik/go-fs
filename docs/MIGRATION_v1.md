@@ -9,7 +9,7 @@ the consumer side; implementers read
 
 ## The module path
 
-v1 is imported from `unger.software/go-fs` (since v1.0.0-rc.9), the backends
+v1 is imported from `unger.software/go-fs` (since v1.0.0), the backends
 from `unger.software/go-fs/s3fs` and so on; v0.1 is `github.com/ungerik/go-fs`.
 The code stays in the same GitHub repository. Replace the prefix in every
 import and in `go.mod`, then `go get` the version:
@@ -17,7 +17,7 @@ import and in `go.mod`, then `go get` the version:
 ```bash
 grep -rl 'github.com/ungerik/go-fs' --include='*.go' . | xargs sed -i '' 's#github.com/ungerik/go-fs#unger.software/go-fs#g' # GNU sed: -i without ''
 go mod edit -droprequire=github.com/ungerik/go-fs
-go get unger.software/go-fs@v1.0.0-rc.9
+go get unger.software/go-fs
 ```
 
 ## The context rule

@@ -15,8 +15,8 @@ from anywhere in your program.
 Get the backend together with the core module, at the same version:
 
 ```bash
-go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/s3fs@v1.0.0-rc.9 # or sftpfs, ftpfs, smbfs, webdavfs, azureblobfs, dropboxfs
-go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/gitfs@v1.0.0-rc.9 # gitfs is new in v1.0.0-rc.8
+go get unger.software/go-fs unger.software/go-fs/s3fs # or sftpfs, ftpfs, smbfs, webdavfs, azureblobfs, dropboxfs
+go get unger.software/go-fs unger.software/go-fs/gitfs
 ```
 
 ## The constructor rule every backend follows

@@ -1,7 +1,7 @@
 # Git File System
 
 > [!IMPORTANT]
-> **New import path: `unger.software/go-fs/gitfs`** since v1.0.0-rc.9.
+> **New import path: `unger.software/go-fs/gitfs`** since v1.0.0.
 > Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/gitfs`. The code stays in this GitHub repository;
 > replace the old path in your imports and `go.mod`.
 
@@ -19,7 +19,7 @@ clone on disk.
 Get the backend together with the go-fs core module, at the same version:
 
 ```bash
-go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/gitfs@v1.0.0-rc.9
+go get unger.software/go-fs unger.software/go-fs/gitfs
 ```
 
 ## Usage
@@ -110,7 +110,11 @@ object filters send the whole commit with all its files on the first access.
   the committer time of the commit.
 - **Not exposed:** symbolic links and submodules, and entries whose names
   can't be the names of files of a checkout: names with a slash or backslash,
-  names that are not valid UTF-8, `.` and `..`, and `.git` in any case.
+  names that are not valid UTF-8, `.` and `..`, `.git` in any case, and the
+  names that git refuses to check out because Windows or macOS would write
+  them into `.git` (`core.protectNTFS` and `core.protectHFS`): `.git` or
+  `git~1` followed by dots, spaces or an NTFS stream like
+  `.git::$INDEX_ALLOCATION`, and `.git` with code points that HFS+ ignores.
 - **Sys:** the `FileInfo.Sys` of an entry is the hex object ID of its blob or
   tree as string.
 - **Errors:** a missing ref is `gitfs.ErrRefNotFound`, a server without
@@ -129,6 +133,10 @@ object filters send the whole commit with all its files on the first access.
   fails, so trees that repeat sub-trees can't exhaust the memory.
   The objects are verified against their IDs and the checksum of each
   packfile.
+- **Timeout:** `Stat`, `Exists` and `OpenReader` have no context argument,
+  `Options.Timeout` (10 minutes) limits them with all their requests, so a
+  stalled server can't block them until `Close`. A negative value disables
+  the limit. The methods with a context are limited by their context.
 - **Prefix:** `git+` followed by the repository URL, `@` and the ref, or
   `HEAD` for an empty ref. The ref is escaped like a URL path segment, so
   the branch `feature/x` has the prefix `git+<repository URL>@feature%2Fx`,

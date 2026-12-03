@@ -463,6 +463,13 @@ func copyBuffer(ctx context.Context, dst io.Writer, src io.Reader, buf []byte) (
 // its sub-directories in either layer, also a sub-directory of the base layer
 // that the overlay hides, is an error wrapping [os.ErrInvalid], and a copy
 // onto its directory in one layer copies the entries of the other layer.
+// Within one file system that is not local, also through a SubFileSystem,
+// copying a directory below a path that may be another case or Unicode
+// normalization of it, like "SRC/x" for "src" on a server that matches
+// names by case, is an error wrapping [os.ErrInvalid] if Stat reports
+// a directory with the modification time and permissions of src there that
+// lists the same entries, which also another directory can do, like another
+// empty one, see mayCopyIntoDirAlias.
 //
 // The filter patterns are applied to the names of files and symbolic links,
 // sub-directories are always copied, like for [File.ListDirRecursive].
@@ -552,6 +559,9 @@ func CopyRecursive(ctx context.Context, src, dest File, patterns ...string) erro
 	srcRead, srcReadPath, _, _ := fsReadTarget(srcFS, srcPath)
 	if isCopyIntoItself(srcFS, srcPath, srcRead, srcReadPath, destFS, destPath) {
 		return fmt.Errorf("%w: can't copy directory %s into itself at %s", os.ErrInvalid, errSubject(src), errSubject(dest))
+	}
+	if mayCopyIntoDirAlias(ctx, srcRead, srcReadPath, destFS, destPath) {
+		return fmt.Errorf("%w: can't copy directory %s to %s, which may be inside it under another case or Unicode normalization of its name", os.ErrInvalid, errSubject(src), errSubject(dest))
 	}
 	// Through SubFileSystems and OverlayFileSystems also of other
 	// file systems than the local one, compared by path
@@ -740,6 +750,79 @@ func isCopyIntoItself(srcFS FileSystem, srcPath string, srcRead FileSystem, srcR
 	}
 	destTarget, destTargetPath, _, ok := writeTarget(destFS, destPath)
 	return ok && isInsideDirView(srcFS, srcPath, destTarget, destTargetPath)
+}
+
+// mayCopyIntoDirAlias reports if a copy of the directory srcReadPath of
+// srcRead, the entry that the source shows, see fsReadTarget, to destPath of
+// destFS may write into that directory under another spelling of its path
+// on a file system that is not local, like "SRC/x" for "src" on
+// a case-insensitive server or "cafe\u0301/x" for "caf\u00e9" on one that
+// matches names by Unicode normalization, also "SRC/src" for a move of "src"
+// onto "SRC", which Move takes for an existing directory to move into, see
+// Move. isCopyIntoItself compares the paths by spelling, so the copy would
+// make its directories in the source directory while it lists it and copy
+// itself without end. The ancestor of the write target of destPath with as
+// many elements as srcReadPath may be the source if it may be another
+// spelling of it, see mayBeOtherSpelling, Stat reports a directory with
+// the same modification time and permissions, see isSameFileInfo, and both
+// list the same entries, see isSameListing, which also another directory
+// can do, like another empty one. The listings are compared because the
+// directories of a blob store, like s3fs, can report the modification time of
+// an object below them, which other directories share. A local directory is
+// compared as directory by isCopyIntoItself, nil srcRead can't be told.
+func mayCopyIntoDirAlias(ctx context.Context, srcRead FileSystem, srcReadPath string, destFS FileSystem, destPath string) bool {
+	if _, local := srcRead.(*LocalFileSystem); local || srcRead == nil || srcReadPath == "" {
+		return false
+	}
+	destTarget, destTargetPath, _, ok := writeTarget(destFS, destPath)
+	if !ok || destTarget != srcRead || destTargetPath == "" {
+		return false
+	}
+	srcReadPath, destTargetPath = srcRead.CleanPath(srcReadPath), srcRead.CleanPath(destTargetPath)
+	extra := len(fsSplitPath(srcRead, destTargetPath)) - len(fsSplitPath(srcRead, srcReadPath))
+	if extra <= 0 {
+		return false
+	}
+	ancestor := destTargetPath
+	for range extra {
+		ancestor, _ = fsSplitDirAndName(srcRead, ancestor)
+	}
+	if ancestor == srcReadPath || !mayBeOtherSpelling(srcRead, srcReadPath, ancestor) {
+		// The same spelling is compared by isCopyIntoItself
+		return false
+	}
+	srcInfo, err := fsStat(srcRead, srcReadPath)
+	if err != nil || !srcInfo.IsDir {
+		return false
+	}
+	ancestorInfo, err := fsStat(srcRead, ancestor)
+	return err == nil && ancestorInfo.IsDir && isSameFileInfo(srcInfo, ancestorInfo) &&
+		isSameListing(ctx, srcRead, srcReadPath, ancestor)
+}
+
+// isSameListing reports if the directories aPath and bPath of fileSystem
+// list the same names, each with the same kind, size, modification time and
+// permissions, see isSameFileInfo, like one directory listed under two
+// spellings of its path. A failed listing is false.
+func isSameListing(ctx context.Context, fileSystem FileSystem, aPath, bPath string) bool {
+	entries := make(map[string]*FileInfo)
+	err := fsListDir(ctx, fileSystem, aPath, nil, func(info *FileInfo) error {
+		entries[info.Name] = info
+		return nil
+	})
+	if err != nil {
+		return false
+	}
+	errDiffers := errors.New("the listings differ")
+	err = fsListDir(ctx, fileSystem, bPath, nil, func(info *FileInfo) error {
+		a, ok := entries[info.Name]
+		if !ok || a.IsDir != info.IsDir || a.IsSymlink != info.IsSymlink || !isSameFileInfo(a, info) {
+			return errDiffers
+		}
+		delete(entries, info.Name)
+		return nil
+	})
+	return err == nil && len(entries) == 0
 }
 
 // isValidLocalName reports if the local file system writes a new entry

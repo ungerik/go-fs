@@ -1122,44 +1122,70 @@ func localFile(t *testing.T, name, content string) fs.File {
 	return file
 }
 
-// caseFoldingFS is a minimalFileSystem that doesn't tell apart names that
-// only differ in case, like a case-insensitive SMB share, but without the
-// identity of local files: it stores every path in lower case.
-type caseFoldingFS struct {
+// foldingFS is a minimalFileSystem that doesn't tell apart names that only
+// differ in case, like a case-insensitive SMB share, or in Unicode
+// normalization, like a server that normalizes names, but without the
+// identity of local files: it stores every path folded by fold, in lower case
+// or with "e" followed by the combining acute accent composed to "é".
+type foldingFS struct {
 	*minimalFileSystem
+	fold func(string) string
+
+	// noDirTimes makes Stat report directories without a modification
+	// time, so that Stat can't tell them apart, like an object store
+	// that has no directories.
+	noDirTimes bool
 }
 
-// newCaseFoldingFS returns a registered caseFoldingFS
-// that keeps its files in a MemFileSystem.
-func newCaseFoldingFS(t *testing.T) *caseFoldingFS {
+// newCaseFoldingFS returns a registered foldingFS that keeps its files
+// in lower case in a MemFileSystem.
+func newCaseFoldingFS(t *testing.T) *foldingFS {
 	t.Helper()
-	c := &caseFoldingFS{newMinimalFileSystem(fsimpl.RandomString(), newMemBacking(t))}
-	register(t, c)
-	return c
+	return newFoldingFS(t, strings.ToLower)
 }
 
-func (c *caseFoldingFS) Stat(filePath string) (*fs.FileInfo, error) {
-	return c.minimalFileSystem.Stat(strings.ToLower(filePath))
+// newNFCFoldingFS returns a registered foldingFS that keeps its files
+// in a MemFileSystem with the names composed by normalizeNFC.
+func newNFCFoldingFS(t *testing.T) *foldingFS {
+	t.Helper()
+	return newFoldingFS(t, normalizeNFC)
 }
 
-func (c *caseFoldingFS) ListDir(ctx context.Context, dirPath string, patterns []string, callback func(*fs.FileInfo) error) error {
-	return c.minimalFileSystem.ListDir(ctx, strings.ToLower(dirPath), patterns, callback)
+// newFoldingFS returns a registered foldingFS that keeps its files
+// in a MemFileSystem with the paths folded by fold.
+func newFoldingFS(t *testing.T, fold func(string) string) *foldingFS {
+	t.Helper()
+	f := &foldingFS{minimalFileSystem: newMinimalFileSystem(fsimpl.RandomString(), newMemBacking(t)), fold: fold}
+	register(t, f)
+	return f
 }
 
-func (c *caseFoldingFS) OpenReader(filePath string) (io.ReadCloser, error) {
-	return c.minimalFileSystem.OpenReader(strings.ToLower(filePath))
+func (f *foldingFS) Stat(filePath string) (*fs.FileInfo, error) {
+	info, err := f.minimalFileSystem.Stat(f.fold(filePath))
+	if err == nil && f.noDirTimes && info.IsDir {
+		info.Modified = time.Time{}
+	}
+	return info, err
 }
 
-func (c *caseFoldingFS) OpenWriter(filePath string, perm fs.Permissions) (io.WriteCloser, error) {
-	return c.minimalFileSystem.OpenWriter(strings.ToLower(filePath), perm)
+func (f *foldingFS) ListDir(ctx context.Context, dirPath string, patterns []string, callback func(*fs.FileInfo) error) error {
+	return f.minimalFileSystem.ListDir(ctx, f.fold(dirPath), patterns, callback)
 }
 
-func (c *caseFoldingFS) MakeDir(dirPath string, perm fs.Permissions) error {
-	return c.minimalFileSystem.MakeDir(strings.ToLower(dirPath), perm)
+func (f *foldingFS) OpenReader(filePath string) (io.ReadCloser, error) {
+	return f.minimalFileSystem.OpenReader(f.fold(filePath))
 }
 
-func (c *caseFoldingFS) Remove(filePath string) error {
-	return c.minimalFileSystem.Remove(strings.ToLower(filePath))
+func (f *foldingFS) OpenWriter(filePath string, perm fs.Permissions) (io.WriteCloser, error) {
+	return f.minimalFileSystem.OpenWriter(f.fold(filePath), perm)
+}
+
+func (f *foldingFS) MakeDir(dirPath string, perm fs.Permissions) error {
+	return f.minimalFileSystem.MakeDir(f.fold(dirPath), perm)
+}
+
+func (f *foldingFS) Remove(filePath string) error {
+	return f.minimalFileSystem.Remove(f.fold(filePath))
 }
 
 // TestMoveEmulation_NameCollisions is a regression test: a move between
@@ -1238,6 +1264,12 @@ type nfcFileSystem struct {
 }
 
 func (n nfcFileSystem) normalize(filePath string) string {
+	return normalizeNFC(filePath)
+}
+
+// normalizeNFC composes "e" followed by the combining acute accent
+// in filePath to "é", the only Unicode normalization the tests need.
+func normalizeNFC(filePath string) string {
 	return strings.ReplaceAll(filePath, "e\u0301", "\u00e9")
 }
 
@@ -1290,4 +1322,112 @@ func TestMoveEmulation_UnicodeAlias(t *testing.T) {
 	requireContent(t, root.Join("b.txt"), "aaaaaaaa")
 	require.NoError(t, fs.Move(ctx, root.Join("x", "ü.txt"), root.Join("y", "ü.txt")), "other ASCII directories")
 	requireContent(t, root.Join("y", "ü.txt"), "xxxxxxxx")
+}
+
+// returnsInTime returns the error of op, which gets a context that is
+// canceled when op doesn't return within 10 seconds, like a copy of
+// a directory into itself without end, and fails t then.
+func returnsInTime(t *testing.T, op func(ctx context.Context) error) error {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- op(ctx) }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(10 * time.Second):
+		cancel()
+		t.Fatal("the operation didn't return within 10 seconds")
+		return nil
+	}
+}
+
+// TestMoveEmulation_DirectoryAlias is a regression test: on a server that
+// matches names by case or by Unicode normalization and has no native Move,
+// the copy then delete emulation of Move copied a directory into itself
+// without end, when the destination was below another spelling of the
+// directory, also for a move onto another spelling, which Move takes for an
+// existing directory to move the source into. So did CopyRecursive. They
+// compared the paths by spelling. Both must fail with an error wrapping
+// os.ErrInvalid and keep the source. A file can't be told from another one
+// with the same size, modification time and permissions either, so it is
+// refused like by TestMoveEmulation_UnicodeAlias.
+func TestMoveEmulation_DirectoryAlias(t *testing.T) {
+	const nfc, nfd = "caf\u00e9", "cafe\u0301"
+	tests := []struct {
+		name      string
+		newFS     func(t *testing.T) *foldingFS
+		src, dest string
+	}{
+		{"onto another case", newCaseFoldingFS, "dir", "DIR"},
+		{"into another case", newCaseFoldingFS, "dir", "DIR/sub"},
+		{"below another case of the parent", newCaseFoldingFS, "a/dir", "A/Dir/sub"},
+		{"composed onto decomposed", newNFCFoldingFS, nfc, nfd},
+		{"decomposed onto composed", newNFCFoldingFS, nfd, nfc},
+		{"composed into decomposed", newNFCFoldingFS, nfc, nfd + "/sub"},
+		{"decomposed into composed", newNFCFoldingFS, nfd, nfc + "/sub"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := tt.newFS(t).RootDir()
+			src, dest := root.Join(tt.src), root.Join(tt.dest)
+			writeFiles(t, src, map[string]string{"child.txt": "precious"})
+
+			err := returnsInTime(t, func(ctx context.Context) error { return fs.Move(ctx, src, dest) })
+			require.ErrorIs(t, err, os.ErrInvalid, "Move")
+			require.ErrorContains(t, err, "may be inside it")
+			requireNames(t, src, "child.txt")
+			requireContent(t, src.Join("child.txt"), "precious")
+
+			err = returnsInTime(t, func(ctx context.Context) error { return fs.CopyRecursive(ctx, src, dest.Join("copy")) })
+			require.ErrorIs(t, err, os.ErrInvalid, "CopyRecursive")
+			require.ErrorContains(t, err, "may be inside it")
+			requireNames(t, src, "child.txt")
+		})
+	}
+	t.Run("file", func(t *testing.T) {
+		root := newNFCFoldingFS(t).RootDir()
+		writeFiles(t, root, map[string]string{nfc + "/child.txt": "precious"})
+
+		err := returnsInTime(t, func(ctx context.Context) error {
+			return fs.Move(ctx, root.Join(nfc, "child.txt"), root.Join(nfd, "child.txt"))
+		})
+		require.ErrorIs(t, err, os.ErrInvalid, "onto another normalization of its parent")
+		require.ErrorContains(t, err, "may be the same file")
+		err = returnsInTime(t, func(ctx context.Context) error {
+			return fs.Move(ctx, root.Join(nfc, "child.txt"), root.Join(nfd))
+		})
+		require.ErrorIs(t, err, os.ErrInvalid, "into another normalization of its parent")
+		requireContent(t, root.Join(nfc, "child.txt"), "precious")
+	})
+	t.Run("other directories", func(t *testing.T) {
+		root := newCaseFoldingFS(t).RootDir()
+		writeFiles(t, root, map[string]string{"dir/child.txt": "child", "other/sub/x.txt": "x"})
+
+		require.NoError(t, fs.Move(t.Context(), root.Join("dir"), root.Join("other")), "into another directory")
+		requireContent(t, root.Join("other", "dir", "child.txt"), "child")
+		require.NoError(t, fs.Move(t.Context(), root.Join("other", "dir"), root.Join("other", "sub", "moved")), "below another directory")
+		requireContent(t, root.Join("other", "sub", "moved", "child.txt"), "child")
+		requireMissing(t, root.Join("dir"))
+	})
+	t.Run("other directories that look the same", func(t *testing.T) {
+		// Names that may be other normalizations of each other, and
+		// directories without modification times, so that only their
+		// listings tell them apart
+		f := newNFCFoldingFS(t)
+		f.noDirTimes = true
+		root := f.RootDir()
+		writeFiles(t, root, map[string]string{"\u00fc/a.txt": "a", "\u00f6/b.txt": "b"})
+		src, dest := root.Join("\u00fc"), root.Join("\u00f6")
+		srcInfo, destInfo := src.Info(), dest.Info()
+		require.True(t, srcInfo.Modified.Equal(destInfo.Modified) && srcInfo.Permissions == destInfo.Permissions && srcInfo.Size == destInfo.Size,
+			"the test needs directories that Stat can't tell apart")
+
+		require.NoError(t, returnsInTime(t, func(ctx context.Context) error { return fs.CopyRecursive(ctx, src, dest.Join("copy")) }))
+		requireContent(t, dest.Join("copy", "a.txt"), "a")
+		require.NoError(t, returnsInTime(t, func(ctx context.Context) error { return fs.Move(ctx, src, dest) }))
+		requireContent(t, dest.Join("\u00fc", "a.txt"), "a")
+		requireMissing(t, src)
+	})
 }

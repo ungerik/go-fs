@@ -1,7 +1,7 @@
 # FTP File System
 
 > [!IMPORTANT]
-> **New import path: `unger.software/go-fs/ftpfs`** since v1.0.0-rc.9.
+> **New import path: `unger.software/go-fs/ftpfs`** since v1.0.0.
 > Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/ftpfs`. The code stays in this GitHub repository;
 > replace the old path in your imports and `go.mod`.
 
@@ -13,7 +13,7 @@ servers, built on [github.com/jlaffaye/ftp](https://github.com/jlaffaye/ftp).
 Get the backend together with the go-fs core module, at the same version:
 
 ```bash
-go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/ftpfs@v1.0.0-rc.9
+go get unger.software/go-fs unger.software/go-fs/ftpfs
 ```
 
 ## Usage

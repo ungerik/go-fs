@@ -3,6 +3,7 @@ package s3fs
 import (
 	"bytes"
 	"cmp"
+	"compress/gzip"
 	"context"
 	"crypto/md5" // #nosec G501 -- like the ETag of S3
 	"encoding/xml"
@@ -12,6 +13,7 @@ import (
 	"log"
 	"maps"
 	"math"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1276,9 +1278,10 @@ func TestValidateName(t *testing.T) {
 
 // fakeObject is an object of a fakeStore.
 type fakeObject struct {
-	data        []byte
-	contentType string
-	metadata    http.Header // the x-amz-meta- headers
+	data            []byte
+	contentType     string
+	contentEncoding string
+	metadata        http.Header // the x-amz-meta- headers
 }
 
 // fakeMultipartUpload is a multipart upload of a fakeStore.
@@ -1306,6 +1309,11 @@ type fakeStore struct {
 	deleteStatus int
 	// deleteObjectsStatus answers DeleteObjects with this HTTP status if it is not zero
 	deleteObjectsStatus int
+	// transcodeGzip makes GetObject of an object with Content-Encoding gzip
+	// send the decompressed data, without Content-Length and Content-Encoding
+	// and ignoring Range, to a client that doesn't accept gzip, which the
+	// SDK doesn't, like Google Cloud Storage
+	transcodeGzip bool
 
 	mtx       sync.Mutex
 	objects   map[string]fakeObject
@@ -1402,6 +1410,23 @@ func (st *fakeStore) handler(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", object.contentType)
 		w.Header().Set("ETag", etag(object.data))
 		w.Header().Set("Last-Modified", time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC).Format(http.TimeFormat))
+		if st.transcodeGzip && object.contentEncoding == "gzip" && r.Method == http.MethodGet &&
+			!strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			gz, err := gzip.NewReader(bytes.NewReader(object.data))
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "InternalError")
+				return
+			}
+			w.Header().Set("X-Goog-Stored-Content-Encoding", "gzip")
+			w.WriteHeader(http.StatusOK)
+			// Flushing the header sends the body chunked, without Content-Length
+			w.(http.Flusher).Flush()
+			_, _ = io.Copy(w, gz)
+			return
+		}
+		if object.contentEncoding != "" {
+			w.Header().Set("Content-Encoding", object.contentEncoding)
+		}
 		data, status := object.data, http.StatusOK
 		var start, end int
 		if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &start, &end); err == nil {
@@ -1778,6 +1803,73 @@ func TestRefusedCopy(t *testing.T) {
 			})
 		}
 	})
+}
+
+// TestReadAllTranscodedGzip checks that ReadAll of an object with
+// Content-Encoding gzip on Google Cloud Storage returns the decompressed
+// data that the service sends to a client that doesn't accept gzip, like
+// the SDK, and OpenReader: the service ignores Range then, so the ranged
+// download of an object from Options.MultipartDownloadThreshold on, into a
+// buffer of the compressed size of HeadObject, failed or returned other data.
+func TestReadAllTranscodedGzip(t *testing.T) {
+	// The decompressed data of the incompressible data
+	// is smaller than the stored object
+	incompressible := make([]byte, 64<<10)
+	_, _ = rand.NewChaCha8([32]byte{}).Read(incompressible)
+	for _, data := range [][]byte{largeData(1 << 20), incompressible} {
+		var compressed bytes.Buffer
+		gz := gzip.NewWriter(&compressed)
+		_, err := gz.Write(data)
+		require.NoError(t, err)
+		require.NoError(t, gz.Close())
+		for name, threshold := range map[string]int64{
+			"Ranges":    1 << 10, // below the compressed size
+			"GetObject": 0,       // the 16 MiB default
+		} {
+			t.Run(fmt.Sprintf("%s/%d-%d", name, len(data), compressed.Len()), func(t *testing.T) {
+				st := newFakeStore()
+				st.transcodeGzip = true
+				st.objects["data.bin"] = fakeObject{data: compressed.Bytes(), contentEncoding: "gzip"}
+				f, err := New(httptestClient(t, st.handler), "bucket", &Options{MultipartDownloadThreshold: threshold, PartSize: 4 << 10})
+				require.NoError(t, err)
+
+				read, err := f.(fs.ReadAllFileSystem).ReadAll(t.Context(), "/data.bin")
+				require.NoError(t, err)
+				assert.Len(t, read, len(data), "size of the decompressed data")
+				assert.True(t, bytes.Equal(data, read), "content")
+
+				r, err := f.OpenReader("/data.bin")
+				require.NoError(t, err)
+				defer r.Close()
+				streamed, err := io.ReadAll(r)
+				require.NoError(t, err)
+				assert.True(t, bytes.Equal(streamed, read), "ReadAll reads what OpenReader streams")
+			})
+		}
+	}
+}
+
+// TestReadAllSizeMismatch checks that ReadAll returns an error instead of
+// zero padding when the ranged download of an object is smaller than
+// HeadObject reported, like the response of a service that ignores Range
+// and sends other data than the stored object without Content-Encoding.
+func TestReadAllSizeMismatch(t *testing.T) {
+	data := largeData(4 << 10)
+	client := httptestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"etag"`)
+		if r.Method == http.MethodHead {
+			w.Header().Set("Content-Length", strconv.Itoa(2*len(data)))
+			return
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+		_, _ = w.Write(data)
+	})
+	f, err := New(client, "bucket", &Options{MultipartDownloadThreshold: 1 << 10, PartSize: 1 << 10})
+	require.NoError(t, err)
+
+	read, err := f.(fs.ReadAllFileSystem).ReadAll(t.Context(), "/data.bin")
+	assert.ErrorContains(t, err, "is not the stored object")
+	assert.True(t, read == nil, "%d bytes instead of an error", len(read))
 }
 
 // TestGoogleCloudStorageCopySize checks that a file system of a client for

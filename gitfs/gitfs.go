@@ -39,8 +39,12 @@
 //     directories 0755.
 //   - Symbolic links and submodules are not exposed. Neither are entries
 //     whose names can't be file names of a checkout: names with a slash or
-//     backslash, names that are not valid UTF-8, "." and "..", and ".git"
-//     in any case.
+//     backslash, names that are not valid UTF-8, "." and "..", ".git" in
+//     any case, and the names that git refuses to check out because
+//     Windows or macOS would write them into ".git": ".git" or "git~1"
+//     followed by dots, spaces or an NTFS stream like
+//     ".git::$INDEX_ALLOCATION", and ".git" with code points that HFS+
+//     ignores.
 //   - Loading a directory whose entries have a path longer than 4096 bytes,
 //     like PATH_MAX, fails, so that a chain of nested directories from a
 //     hostile server can't exhaust the stack.
@@ -65,6 +69,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -142,9 +147,11 @@ type FileSystem struct {
 	maxObjectSize int64
 	maxFetchSize  int64
 
-	// ctx is canceled by Close, it is used by the methods without context
-	ctx    context.Context
-	cancel context.CancelFunc
+	// ctx is canceled by Close, the methods without context use it
+	// with timeout, see methodContext
+	ctx     context.Context
+	cancel  context.CancelFunc
+	timeout time.Duration // zero for none
 
 	// loadSem serializes the requests that load the commit and the
 	// trees, a channel instead of a mutex so that waiting for it ends
@@ -275,7 +282,9 @@ func New(ctx context.Context, repoURL, ref string, opts *Options) (*FileSystem, 
 	if refLabel == "" {
 		refLabel = "HEAD"
 	}
-	maxObjectSize := positiveOr(opts.MaxObjectSize, DefaultMaxObjectSize)
+	// No object can be larger, and the limits plus pack.ObjectOverhead
+	// don't overflow, for a MaxObjectSize of math.MaxInt64 as "unlimited"
+	maxObjectSize := min(positiveOr(opts.MaxObjectSize, DefaultMaxObjectSize), math.MaxInt64-pack.ObjectOverhead)
 	f := &FileSystem{
 		paths:         fsimpl.PathHelper{URIPrefix: "git+" + cleanURL + "@" + url.PathEscape(refLabel), Rooted: true},
 		repoURL:       cleanURL,
@@ -286,6 +295,7 @@ func New(ctx context.Context, repoURL, ref string, opts *Options) (*FileSystem, 
 		cache:         newBlobCache(positiveOr(opts.CacheSize, DefaultCacheSize)),
 		maxObjectSize: maxObjectSize,
 		maxFetchSize:  max(positiveOr(opts.MaxFetchSize, DefaultMaxFetchSize), maxObjectSize+pack.ObjectOverhead),
+		timeout:       max(cmp.Or(opts.Timeout, DefaultTimeout), 0),
 		loadSem:       make(chan struct{}, 1),
 		inflight:      make(map[object.OID]*blobFetch),
 	}
@@ -345,6 +355,15 @@ func New(ctx context.Context, repoURL, ref string, opts *Options) (*FileSystem, 
 		}
 	}
 	return f, nil
+}
+
+// methodContext returns the context of a method without context
+// argument: canceled by Close and after Options.Timeout.
+func (f *FileSystem) methodContext() (context.Context, context.CancelFunc) {
+	if f.timeout == 0 {
+		return context.WithCancel(f.ctx)
+	}
+	return context.WithTimeout(f.ctx, f.timeout)
 }
 
 // validateRef returns an error wrapping os.ErrInvalid for a ref that
@@ -565,9 +584,42 @@ func (f *FileSystem) populate(n *node, entriesOf func(*node) ([]treeEntry, bool,
 // a file of a checkout, see the package documentation.
 func isValidName(name string) bool {
 	return name != "" && name != "." && name != ".." &&
-		!strings.EqualFold(name, ".git") &&
+		!isDotGitAlias(name) &&
 		!strings.ContainsAny(name, `/\`) &&
 		utf8.ValidString(name)
+}
+
+// isDotGitAlias reports whether name is ".git" in any case, or a name
+// that NTFS or HFS+ resolve to ".git", which git refuses to check out with
+// core.protectNTFS and core.protectHFS (verify_path, is_ntfs_dotgit and
+// is_hfs_dotgit of git): ".git" or its 8.3 short name "git~1" followed by
+// dots and spaces, which Windows strips, and optionally an NTFS stream
+// like ".git::$INDEX_ALLOCATION", and ".git" with code points that HFS+
+// ignores. Copying such a name onto a local disk would create or write
+// into a .git directory.
+func isDotGitAlias(name string) bool {
+	name = strings.Map(func(r rune) rune {
+		if isHFSIgnorable(r) {
+			return -1
+		}
+		return r
+	}, name)
+	name, _, _ = strings.Cut(name, ":")
+	name = strings.TrimRight(name, ". ")
+	return strings.EqualFold(name, ".git") || strings.EqualFold(name, "git~1")
+}
+
+// isHFSIgnorable reports whether HFS+ ignores the code point r in names,
+// like is_hfs_dotgit of git.
+func isHFSIgnorable(r rune) bool {
+	switch {
+	case r >= '\u200c' && r <= '\u200f', // zero width non-joiner, joiner and directional marks
+		r >= '\u202a' && r <= '\u202e', // directional embeddings and overrides
+		r >= '\u206a' && r <= '\u206f', // deprecated format characters
+		r == '\ufeff':                  // zero width no-break space
+		return true
+	}
+	return false
 }
 
 // isLoaded reports whether the directory n is loaded,
@@ -1005,12 +1057,14 @@ func (f *FileSystem) checkClosed() error {
 // Stat returns the FileInfo of a file or directory.
 // For a file whose size is not known yet, its content is fetched.
 func (f *FileSystem) Stat(filePath string) (*fs.FileInfo, error) {
-	n, err := f.lookup(f.ctx, filePath)
+	ctx, cancel := f.methodContext()
+	defer cancel()
+	n, err := f.lookup(ctx, filePath)
 	if err != nil {
 		return nil, err
 	}
 	if !n.isDir {
-		err = f.loadSizes(f.ctx, []*node{n})
+		err = f.loadSizes(ctx, []*node{n})
 		if err != nil {
 			return nil, err
 		}
@@ -1028,7 +1082,9 @@ func (f *FileSystem) Exists(filePath string) (bool, error) {
 	if filePath == "" {
 		return false, nil
 	}
-	_, err := f.lookup(f.ctx, filePath)
+	ctx, cancel := f.methodContext()
+	defer cancel()
+	_, err := f.lookup(ctx, filePath)
 	switch {
 	case err == nil:
 		return true, nil
@@ -1070,8 +1126,8 @@ func (f *FileSystem) listDir(ctx context.Context, dirPath string, patterns []str
 		return err
 	}
 
-	// Collect the matching entries, the files first
-	// to load their sizes, then their FileInfos
+	// Collect the matching entries, load the sizes of the files,
+	// then call back with their FileInfos
 	var matches []*node
 	f.mtx.Lock()
 	var collect func(d *node) error
@@ -1119,16 +1175,15 @@ func (f *FileSystem) listDir(ctx context.Context, dirPath string, patterns []str
 	if err != nil {
 		return err
 	}
-	infos := make([]*fs.FileInfo, len(matches))
-	f.mtx.Lock()
-	for i, n := range matches {
-		infos[i] = f.info(n)
-	}
-	f.mtx.Unlock()
-	for _, info := range infos {
+	// Each FileInfo is built right before its callback, so a recursive
+	// listing doesn't hold the full paths of all matches at once
+	for _, n := range matches {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		f.mtx.Lock()
+		info := f.info(n)
+		f.mtx.Unlock()
 		err = callback(info)
 		if err != nil {
 			return err
@@ -1141,11 +1196,13 @@ func (f *FileSystem) listDir(ctx context.Context, dirPath string, patterns []str
 // which is fetched before OpenReader returns. The reader
 // implements io/fs.File, io.ReaderAt and io.Seeker.
 func (f *FileSystem) OpenReader(filePath string) (io.ReadCloser, error) {
-	n, err := f.lookupFile(f.ctx, filePath)
+	ctx, cancel := f.methodContext()
+	defer cancel()
+	n, err := f.lookupFile(ctx, filePath)
 	if err != nil {
 		return nil, err
 	}
-	data, err := f.readBlob(f.ctx, n)
+	data, err := f.readBlob(ctx, n)
 	if err != nil {
 		return nil, err
 	}

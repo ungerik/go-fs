@@ -1,7 +1,7 @@
 # Azure Blob Storage File System
 
 > [!IMPORTANT]
-> **New import path: `unger.software/go-fs/azureblobfs`** since v1.0.0-rc.9.
+> **New import path: `unger.software/go-fs/azureblobfs`** since v1.0.0.
 > Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/azureblobfs`. The code stays in this GitHub repository;
 > replace the old path in your imports and `go.mod`.
 
@@ -15,7 +15,7 @@ Storage containers, built on the
 Get the backend together with the go-fs core module, at the same version:
 
 ```bash
-go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/azureblobfs@v1.0.0-rc.9
+go get unger.software/go-fs unger.software/go-fs/azureblobfs
 ```
 
 ## Usage
