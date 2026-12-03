@@ -8,7 +8,7 @@ and this project uses Go's `vMAJOR.MINOR.PATCH` tag scheme.
 ## [1.0.0-rc.9] - 2026-12-03
 
 Ninth release candidate: the module path moves to `unger.software/go-fs`.
-The code and the API are unchanged.
+The API is unchanged.
 
 ### Changed
 
@@ -21,6 +21,14 @@ The code and the API are unchanged.
 - Until v1.0.0, `go get unger.software/go-fs` needs the version: without
   one, the go command picks v0.1.0, the highest release tag, which is a
   version of the old path and fails.
+- s3fs, azureblobfs and smbfs use newer versions of the AWS SDK, the Azure
+  Blob SDK and go-smb2.
+- smbfs reports a reparse point as a symbolic link only if its reparse tag
+  is the symbolic link tag, which go-smb2 now reads. Junctions and other
+  name surrogates of Windows servers, and reparse points whose tag the
+  server doesn't report, are irregular files (`os.ModeIrregular`) that are
+  neither links nor directories; WSL sockets, FIFOs and device files have
+  `os.ModeSocket`, `os.ModeNamedPipe` and `os.ModeDevice`.
 
 ### Upgrading
 
