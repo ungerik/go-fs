@@ -608,6 +608,34 @@ func TestTimeout(t *testing.T) {
 		require.NoError(t, r.Close())
 	})
 
+	// Value: protects=Stat and OpenReader of a file whose tree is loaded end after Options.Timeout when the
+	// size or content fetch stalls; fails_when=loadSizes or readBlob get f.ctx again instead of the method
+	// context; why_new=in Timeout the tree load stalls first, so the lookup times out before these fetches;
+	// seam=none; no_claim=the timeouts of the methods with a context argument
+	t.Run("TimeoutAfterLookup", func(t *testing.T) {
+		gfs := newTestFS(t, repoURL(httpServer), "main", &Options{Timeout: 50 * time.Millisecond})
+		// Load the trees, so that only the blob fetches stall
+		stall.Store(false)
+		exists, err := gfs.Exists("/README.md")
+		stall.Store(true)
+		require.NoError(t, err)
+		require.True(t, exists)
+
+		for name, method := range map[string]func() error{
+			"Stat":       func() error { _, err := gfs.Stat("/README.md"); return err },
+			"OpenReader": func() error { _, err := gfs.OpenReader("/README.md"); return err },
+		} {
+			done := make(chan error, 1)
+			go func() { done <- method() }()
+			select {
+			case err := <-done:
+				assert.ErrorIs(t, err, context.DeadlineExceeded, name)
+			case <-time.After(10 * time.Second):
+				t.Fatalf("%s of a file with a stalled fetch didn't end after the timeout", name)
+			}
+		}
+	})
+
 	t.Run("NoTimeout", func(t *testing.T) {
 		// Without a timeout only Close ends the wait
 		gfs := newTestFS(t, repoURL(httpServer), "main", &Options{Timeout: -1})

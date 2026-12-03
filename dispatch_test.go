@@ -1430,4 +1430,90 @@ func TestMoveEmulation_DirectoryAlias(t *testing.T) {
 		requireContent(t, dest.Join("\u00fc", "a.txt"), "a")
 		requireMissing(t, src)
 	})
+	// Value: protects=a copy or move between two distinct directories whose listings share names is not
+	// refused as an alias; fails_when=isSameListing ignores leftover source entries or compares only names;
+	// why_new=the subtest above has disjoint names, so it fails at the first name; seam=none;
+	// no_claim=directories with equal listings, which are refused by design
+	t.Run("other directories with overlapping listings", func(t *testing.T) {
+		tests := []struct {
+			name string
+			dest map[string]string // the entries of the destination, the source has a.txt and b.txt
+		}{
+			{"destination lists a subset", map[string]string{"a.txt": "a"}},
+			{"same names with other sizes", map[string]string{"a.txt": "aa", "b.txt": "bb"}},
+		}
+		for _, tt := range tests {
+			for _, op := range []string{"CopyRecursive", "Move"} {
+				t.Run(tt.name+"/"+op, func(t *testing.T) {
+					// Initial files share their modification time, so that
+					// the entries a.txt can only differ in size
+					files := []fs.MemFile{fs.NewMemFile("\u00fc/a.txt", []byte("a")), fs.NewMemFile("\u00fc/b.txt", []byte("b"))}
+					for name, content := range tt.dest {
+						files = append(files, fs.NewMemFile("\u00f6/"+name, []byte(content)))
+					}
+					f := &foldingFS{minimalFileSystem: newMinimalFileSystem(fsimpl.RandomString(), newMemBacking(t, files...)), fold: normalizeNFC, noDirTimes: true}
+					register(t, f)
+					src, dest := f.RootDir().Join("\u00fc"), f.RootDir().Join("\u00f6")
+					srcInfo, destInfo := src.Info(), dest.Info()
+					require.True(t, srcInfo.Modified.Equal(destInfo.Modified) && srcInfo.Permissions == destInfo.Permissions && srcInfo.Size == destInfo.Size,
+						"the test needs directories that Stat can't tell apart")
+
+					if op == "CopyRecursive" {
+						require.NoError(t, returnsInTime(t, func(ctx context.Context) error { return fs.CopyRecursive(ctx, src, dest.Join("copy")) }))
+						requireContent(t, dest.Join("copy", "b.txt"), "b")
+						return
+					}
+					require.NoError(t, returnsInTime(t, func(ctx context.Context) error { return fs.Move(ctx, src, dest) }))
+					requireContent(t, dest.Join("\u00fc", "b.txt"), "b")
+					requireMissing(t, src)
+				})
+			}
+		}
+	})
+	// Value: protects=a copy or move between two empty directories that Stat tells apart is not refused as
+	// an alias; fails_when=mayCopyIntoDirAlias drops the Stat comparison of the directories and trusts the
+	// equal empty listings; why_new=the subtests above make Stat equal on purpose; seam=none;
+	// no_claim=empty directories with equal Stat, which are refused by design
+	t.Run("other empty directories with other permissions", func(t *testing.T) {
+		for _, op := range []string{"CopyRecursive", "Move"} {
+			t.Run(op, func(t *testing.T) {
+				mem := newMemBacking(t)
+				f := &foldingFS{minimalFileSystem: newMinimalFileSystem(fsimpl.RandomString(), mem), fold: normalizeNFC, noDirTimes: true}
+				register(t, f)
+				src, dest := f.RootDir().Join("ü"), f.RootDir().Join("ö")
+				require.NoError(t, src.MakeDir())
+				require.NoError(t, dest.MakeDir())
+				require.NoError(t, mem.SetPermissions("/ö", 0o700))
+				require.NotEqual(t, src.Info().Permissions, dest.Info().Permissions, "the test needs directories that Stat tells apart")
+
+				if op == "CopyRecursive" {
+					require.NoError(t, returnsInTime(t, func(ctx context.Context) error { return fs.CopyRecursive(ctx, src, dest.Join("copy")) }))
+					requireNames(t, dest, "copy")
+					return
+				}
+				require.NoError(t, returnsInTime(t, func(ctx context.Context) error { return fs.Move(ctx, src, dest) }))
+				requireNames(t, dest, "ü")
+				requireMissing(t, src)
+			})
+		}
+	})
+	// Value: protects=the alias check also holds when source and destination are paths of a SubFileSystem
+	// of the server; fails_when=mayCopyIntoDirAlias compares destFS itself instead of its write target;
+	// why_new=the rows above use the server's own paths only; seam=none; no_claim=OverlayFileSystem layers
+	t.Run("through a SubFileSystem", func(t *testing.T) {
+		f := newCaseFoldingFS(t)
+		writeFiles(t, f.RootDir(), map[string]string{"base/dir/child.txt": "precious"})
+		sub := newRegisteredSubFS(t, f, "/base")
+		src := sub.RootDir().Join("dir")
+		for _, dest := range []fs.File{sub.RootDir().Join("DIR", "sub"), f.RootDir().Join("BASE", "Dir", "sub")} {
+			err := returnsInTime(t, func(ctx context.Context) error { return fs.Move(ctx, src, dest) })
+			require.ErrorIs(t, err, os.ErrInvalid, "Move to %s", dest)
+			require.ErrorContains(t, err, "may be inside it")
+			err = returnsInTime(t, func(ctx context.Context) error { return fs.CopyRecursive(ctx, src, dest) })
+			require.ErrorIs(t, err, os.ErrInvalid, "CopyRecursive to %s", dest)
+			require.ErrorContains(t, err, "may be inside it")
+			requireNames(t, src, "child.txt")
+			requireContent(t, src.Join("child.txt"), "precious")
+		}
+	})
 }
