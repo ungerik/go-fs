@@ -198,7 +198,12 @@ covers, and where it can before anything is written.
   truncated.
 - **Copying a directory into itself fails.** A copy of `/data` into
   `/data/backup` is an error wrapping `os.ErrInvalid` instead of a copy that
-  keeps copying its own output.
+  keeps copying its own output. On a file system that is not local, like
+  s3fs, so is `CopyRecursive` of `/data` into `/Data/backup` when `/Data`
+  may be another case or Unicode normalization of `/data`, and so is `Move`
+  on one without a native `Move`: a directory there that `Stat` can't tell
+  from the source and that lists the same entries is refused, even when it
+  is another directory.
 - **Moving a file onto itself keeps it.** The copy then delete fallback of
   `Move` would destroy a file that source and destination reach under two
   paths. go-fs recognizes that through `SubFileSystem`s, and for local files
@@ -1125,11 +1130,12 @@ err = fs.File("s3://my-bucket/path/file.txt").WriteAllString(ctx, "Hello")
 ```
 
 Uploads from `Options.MultipartUploadThreshold` (16 MiB) on are multipart
-uploads with parts of `Options.PartSize` (8 MiB), `ReadAll` downloads objects
-from `Options.MultipartDownloadThreshold` (16 MiB) on with concurrent range
-requests, and writers from `OpenWriter` upload the parts while they are
-written. Directories are object key prefixes; `MakeDir` creates a zero-byte
-marker object so empty directories exist too.
+uploads with parts of `Options.PartSize` (8 MiB), `ReadAll` downloads
+objects from `Options.MultipartDownloadThreshold` (16 MiB) on with
+concurrent range requests, except objects with a `Content-Encoding`, and
+writers from `OpenWriter` upload the parts while they are written.
+Directories are object key prefixes; `MakeDir` creates a zero-byte marker
+object so empty directories exist too.
 [s3fs/README.md](s3fs/README.md) has the credential setup, the client
 settings for each S3-compatible service and the full concept mapping.
 

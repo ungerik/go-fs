@@ -61,17 +61,17 @@ v1.0.0-rc.5.
   `MultipartDownloadThreshold` bytes or more failed. A ranged download whose
   size differs from the object returns an error instead of data padded with
   zeros.
-- `fs.Move` and `fs.CopyRecursive` of a directory within a file system
-  that is not local and has no native `Move`, like s3fs, no longer copy the
-  directory into itself without end when the destination is another case
-  or Unicode normalization of its name, like a move of `café` (NFC) onto
-  `café` (NFD) or of `dir` to `DIR/sub` on a server that matches names that
-  way. `Move` took the destination for another directory to move into, and
-  the copy made its directories inside the source while listing it. Both
-  now refuse a destination below a path that may be the source with an
-  error wrapping `os.ErrInvalid`, if `Stat` reports a directory there with
-  the modification time and permissions of the source that lists the same
-  entries.
+- `fs.CopyRecursive` of a directory within a file system that is not local,
+  and `fs.Move` within one that also has no native `Move`, like s3fs, no
+  longer copy the directory into itself without end when the destination is
+  another case or Unicode normalization of its name, like a move of `café`
+  (NFC) onto `café` (NFD) or of `dir` to `DIR/sub` on a server that matches
+  names that way. `Move` took the destination for another directory to move
+  into, and the copy made its directories inside the source while listing
+  it. Both now refuse a destination below a path that may be the source with
+  an error wrapping `os.ErrInvalid`, if `Stat` reports a directory there
+  with the modification time and permissions of the source that lists the
+  same entries.
 
 ### Upgrading
 

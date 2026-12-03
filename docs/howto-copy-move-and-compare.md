@@ -257,7 +257,16 @@ More behaviours to rely on:
   wrapping `os.ErrInvalid`, like `os.Rename`, on every file system also
   through a `SubFileSystem` or into either layer of an `OverlayFileSystem`
   directory, and for a local directory also through such another path to it.
-  The same holds for `CopyRecursive`.
+  The same holds for `CopyRecursive`. Within one file system that is not
+  local, also through a `SubFileSystem`, `CopyRecursive` also refuses a
+  destination below a path that may be another case or Unicode
+  normalization of the source, like `DIR/sub` for `dir` on a server that
+  matches names by case, and so does the copy then delete fallback of
+  `Move`, also for a move onto such a path, which it would take for a
+  directory to move into: if `Stat` reports a directory there with the
+  modification time and permissions of the source that lists the same
+  entries, the error wraps `os.ErrInvalid`. Another directory that looks
+  the same, like another empty one, is refused too.
 - **Symbolic links are moved, not what they point to.** Within one file system
   that implements `fs.SymbolicLinkFileSystem` a link stays a link and replaces
   an existing file or link at the destination; an `OverlayFileSystem`, which
