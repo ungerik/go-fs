@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/multipartfs"
+	"unger.software/go-fs"
+	"unger.software/go-fs/multipartfs"
 )
 
 // ExampleNewFromRequest treats the files of an uploaded multipart form

@@ -10,7 +10,7 @@ import (
 
 	"github.com/cloudsoda/go-smb2"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 // NTSTATUS codes of SMB responses, see [MS-ERREF]

@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/ftpfs"
+	"unger.software/go-fs"
+	"unger.software/go-fs/ftpfs"
 )
 
 // ExampleEnsureRegistered connects to an FTP server and registers it as

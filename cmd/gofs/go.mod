@@ -1,8 +1,8 @@
-module github.com/ungerik/go-fs/cmd/gofs
+module unger.software/go-fs/cmd/gofs
 
 // An exception to the replace pattern of the backend modules: cmd/gofs
 // requires released versions of the go-fs modules without replace
-// directives, because "go install github.com/ungerik/go-fs/cmd/gofs@<version>"
+// directives, because "go install unger.software/go-fs/cmd/gofs@<version>"
 // refuses a module whose go.mod has replace directives. Builds in the
 // repository use the modules of go.work instead of these versions.
 // The release PR sets them to the version it releases with
@@ -15,16 +15,16 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.3
 	github.com/aws/aws-sdk-go-v2/config v1.33.23
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.116.2
-	github.com/ungerik/go-fs v1.0.0-rc.8
-	github.com/ungerik/go-fs/azureblobfs v1.0.0-rc.8
-	github.com/ungerik/go-fs/dropboxfs v1.0.0-rc.8
-	github.com/ungerik/go-fs/ftpfs v1.0.0-rc.8
-	github.com/ungerik/go-fs/s3fs v1.0.0-rc.8
-	github.com/ungerik/go-fs/sftpfs v1.0.0-rc.8
-	github.com/ungerik/go-fs/smbfs v1.0.0-rc.8
-	github.com/ungerik/go-fs/webdavfs v1.0.0-rc.8
 	golang.org/x/crypto v0.59.0
 	golang.org/x/oauth2 v0.38.0
+	unger.software/go-fs v1.0.0-rc.9
+	unger.software/go-fs/azureblobfs v1.0.0-rc.9
+	unger.software/go-fs/dropboxfs v1.0.0-rc.9
+	unger.software/go-fs/ftpfs v1.0.0-rc.9
+	unger.software/go-fs/s3fs v1.0.0-rc.9
+	unger.software/go-fs/sftpfs v1.0.0-rc.9
+	unger.software/go-fs/smbfs v1.0.0-rc.9
+	unger.software/go-fs/webdavfs v1.0.0-rc.9
 )
 
 require (

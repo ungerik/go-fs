@@ -1,5 +1,10 @@
 # ZIP File System
 
+> [!IMPORTANT]
+> **New import path: `unger.software/go-fs/zipfs`** since v1.0.0-rc.9.
+> Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/zipfs`. The code stays in this GitHub repository;
+> replace the old path in your imports and `go.mod`.
+
 A [go-fs](https://github.com/ungerik/go-fs) file system for ZIP archives:
 `zipfs.Reader` reads an existing archive, `zipfs.Writer` creates a new one.
 Both work on any `fs.File`, so the archive itself can live on the local
@@ -9,7 +14,7 @@ duplicates and permissions, only zipfs converts entry names that are not
 UTF-8 and `zipfs.Writer` rejects the names that are not valid in a zip
 archive.
 
-This package is part of the `github.com/ungerik/go-fs` module, no separate
+This package is part of the `unger.software/go-fs` module, no separate
 `go get` is needed.
 
 ## Usage
@@ -21,8 +26,8 @@ import (
     "context"
     "fmt"
 
-    "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/zipfs"
+    "unger.software/go-fs"
+    "unger.software/go-fs/zipfs"
 )
 
 func main() {

@@ -6,8 +6,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/azureblobfs"
+	"unger.software/go-fs"
+	"unger.software/go-fs/azureblobfs"
 )
 
 // ExampleNewFromConnectionString creates a file system for an Azure Blob

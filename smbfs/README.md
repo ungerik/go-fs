@@ -1,5 +1,10 @@
 # SMB File System
 
+> [!IMPORTANT]
+> **New import path: `unger.software/go-fs/smbfs`** since v1.0.0-rc.9.
+> Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/smbfs`. The code stays in this GitHub repository;
+> replace the old path in your imports and `go.mod`.
+
 A [go-fs](https://github.com/ungerik/go-fs) file system for SMB2/3 shares —
 Windows shares, Samba servers and NAS devices — built on the pure Go
 [github.com/cloudsoda/go-smb2](https://github.com/cloudsoda/go-smb2), the
@@ -11,7 +16,7 @@ works on every platform.
 Get the backend together with the go-fs core module, at the same version:
 
 ```bash
-go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/smbfs@v1.0.0-rc.8
+go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/smbfs@v1.0.0-rc.9
 ```
 
 ## Usage
@@ -20,8 +25,8 @@ go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/smbfs@v1.0.
 import (
     "context"
 
-    "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/smbfs"
+    "unger.software/go-fs"
+    "unger.software/go-fs/smbfs"
 )
 
 func main() {

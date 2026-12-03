@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
 )
 
 // testPaths are the paths of the file system in the tests.

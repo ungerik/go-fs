@@ -34,8 +34,8 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
 )
 
 // maxRedirects is the number of redirects followed per request,

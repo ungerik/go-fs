@@ -8,7 +8,7 @@ import (
 	"os"
 	"sync"
 
-	fs "github.com/ungerik/go-fs"
+	fs "unger.software/go-fs"
 )
 
 var _ fs.WriteAborter = new(uploadWriter)

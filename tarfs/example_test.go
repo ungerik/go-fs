@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/tarfs"
+	"unger.software/go-fs"
+	"unger.software/go-fs/tarfs"
 )
 
 // ExampleNewWriter creates a gzip compressed tar archive in memory

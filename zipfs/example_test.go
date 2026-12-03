@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/zipfs"
+	"unger.software/go-fs"
+	"unger.software/go-fs/zipfs"
 )
 
 // ExampleNewWriter creates a ZIP archive in memory

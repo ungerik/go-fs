@@ -1,5 +1,10 @@
 # Git File System
 
+> [!IMPORTANT]
+> **New import path: `unger.software/go-fs/gitfs`** since v1.0.0-rc.9.
+> Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/gitfs`. The code stays in this GitHub repository;
+> replace the old path in your imports and `go.mod`.
+
 A read-only [go-fs](https://github.com/ungerik/go-fs) file system for one
 commit of a remote git repository: GitHub, GitLab, Gitea, Bitbucket or any
 other server that speaks git smart HTTP protocol version 2, like
@@ -14,7 +19,7 @@ clone on disk.
 Get the backend together with the go-fs core module, at the same version:
 
 ```bash
-go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/gitfs@v1.0.0-rc.8
+go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/gitfs@v1.0.0-rc.9
 ```
 
 ## Usage
@@ -23,8 +28,8 @@ go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/gitfs@v1.0.
 import (
     "context"
 
-    "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/gitfs"
+    "unger.software/go-fs"
+    "unger.software/go-fs/gitfs"
 )
 
 func readVersion(ctx context.Context) (string, error) {

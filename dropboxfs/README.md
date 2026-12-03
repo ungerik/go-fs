@@ -1,5 +1,10 @@
 # Dropbox File System
 
+> [!IMPORTANT]
+> **New import path: `unger.software/go-fs/dropboxfs`** since v1.0.0-rc.9.
+> Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/dropboxfs`. The code stays in this GitHub repository;
+> replace the old path in your imports and `go.mod`.
+
 A [go-fs](https://github.com/ungerik/go-fs) file system for a Dropbox account.
 
 ## Installation
@@ -7,7 +12,7 @@ A [go-fs](https://github.com/ungerik/go-fs) file system for a Dropbox account.
 Get the backend together with the go-fs core module, at the same version:
 
 ```bash
-go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/dropboxfs@v1.0.0-rc.8
+go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/dropboxfs@v1.0.0-rc.9
 ```
 
 ## Usage
@@ -17,8 +22,8 @@ import (
     "context"
     "time"
 
-    "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/dropboxfs"
+    "unger.software/go-fs"
+    "unger.software/go-fs/dropboxfs"
 )
 
 func main() {

@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs/fsimpl"
 )
 
 // SentinelError is used for const sentinel errors

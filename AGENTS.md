@@ -9,10 +9,10 @@ Public, dependency-light Go library. Repo-specific rules that override the globa
 - **Multi-module workspace:** `go.work` lists the root module and the backend modules
   (`azureblobfs`, `dropboxfs`, `ftpfs`, `gitfs`, `s3fs`, `sftpfs`, `smbfs`, `webdavfs`), the
   `cmd/gofs` command line tool and `tools`. Run `./test-workspace.sh` to test
-  and lint every module. Keep the `replace github.com/ungerik/go-fs => ..` + placeholder
+  and lint every module. Keep the `replace unger.software/go-fs => ..` + placeholder
   pseudo-version pattern in the backend `go.mod` files. `cmd/gofs` is the exception: it
   requires released versions of the go-fs modules without `replace`, so that
-  `go install github.com/ungerik/go-fs/cmd/gofs@<version>` works. The release PR sets them to
+  `go install unger.software/go-fs/cmd/gofs@<version>` works. The release PR sets them to
   the version it releases with `./gofs-require.sh` after bumping `VERSION`, and again after any
   later change to a go-fs module: cmd/gofs/go.sum holds the checksums the tags will have, and
   `go.work` replaces that version with the module directories. Untagged versions are resolved

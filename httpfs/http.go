@@ -3,7 +3,7 @@
 // Import it to register Default and DefaultTLS
 // for all "http://" and "https://" URLs:
 //
-//	import _ "github.com/ungerik/go-fs/httpfs"
+//	import _ "unger.software/go-fs/httpfs"
 //
 // Use NewAndRegister to register a file system with its own
 // http.Client for a more specific prefix like "https://api.example.com/",
@@ -26,8 +26,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
 )
 
 func init() {

@@ -11,7 +11,7 @@ import (
 	stdfstest "testing/fstest"
 	"time"
 
-	fs "github.com/ungerik/go-fs"
+	fs "unger.software/go-fs"
 )
 
 // The checks of this file cover what every file system shares through the

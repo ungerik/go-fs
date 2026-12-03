@@ -6,7 +6,7 @@ or S3.
 
 ## Prerequisites
 
-- `github.com/ungerik/go-fs` in your `go.mod`
+- `unger.software/go-fs` in your `go.mod`
 - An HTTP handler receiving a `multipart/form-data` request
 - `multipartfs` is a package of the **root module**, so no extra `go get`
 
@@ -16,8 +16,8 @@ or S3.
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/multipartfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/multipartfs"
 )
 
 const maxUploadSize = 32 << 20 // 32 MB kept in memory, the rest spills to temp files

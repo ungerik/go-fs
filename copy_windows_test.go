@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 // TestCopyRecursive_WindowsInvalidNames is the Windows part of

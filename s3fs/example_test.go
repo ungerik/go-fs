@@ -7,8 +7,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/s3fs"
+	"unger.software/go-fs"
+	"unger.software/go-fs/s3fs"
 )
 
 // ExampleNewLoadDefaultConfig creates a file system for a bucket using the

@@ -1,5 +1,10 @@
 # WebDAV File System
 
+> [!IMPORTANT]
+> **New import path: `unger.software/go-fs/webdavfs`** since v1.0.0-rc.9.
+> Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/webdavfs`. The code stays in this GitHub repository;
+> replace the old path in your imports and `go.mod`.
+
 A [go-fs](https://github.com/ungerik/go-fs) file system for WebDAV servers:
 Nextcloud, ownCloud, Apache `mod_dav`, nginx, SharePoint or the
 `golang.org/x/net/webdav` handler.
@@ -12,7 +17,7 @@ covers every server.
 Get the backend together with the go-fs core module, at the same version:
 
 ```bash
-go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/webdavfs@v1.0.0-rc.8
+go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/webdavfs@v1.0.0-rc.9
 ```
 
 ## Usage
@@ -21,8 +26,8 @@ go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/webdavfs@v1
 import (
     "context"
 
-    "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/webdavfs"
+    "unger.software/go-fs"
+    "unger.software/go-fs/webdavfs"
 )
 
 func main() {

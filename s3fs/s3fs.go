@@ -44,8 +44,8 @@ import (
 	smithytime "github.com/aws/smithy-go/time"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 
-	fs "github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fsimpl"
+	fs "unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
 )
 
 const (

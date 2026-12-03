@@ -4,7 +4,7 @@ import (
 	"container/list"
 	"sync"
 
-	"github.com/ungerik/go-fs/gitfs/internal/object"
+	"unger.software/go-fs/gitfs/internal/object"
 )
 
 // blobCache keeps the content of the most recently used

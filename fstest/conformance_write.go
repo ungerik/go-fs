@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	fs "github.com/ungerik/go-fs"
+	fs "unger.software/go-fs"
 )
 
 // largeContentSize is larger than 1 MiB and not a multiple

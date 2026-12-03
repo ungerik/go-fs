@@ -32,9 +32,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	fs "github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fstest"
-	"github.com/ungerik/go-fs/internal/dockertest"
+	fs "unger.software/go-fs"
+	"unger.software/go-fs/fstest"
+	"unger.software/go-fs/internal/dockertest"
 )
 
 const (

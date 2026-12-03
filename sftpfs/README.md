@@ -1,5 +1,10 @@
 # SFTP File System
 
+> [!IMPORTANT]
+> **New import path: `unger.software/go-fs/sftpfs`** since v1.0.0-rc.9.
+> Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/sftpfs`. The code stays in this GitHub repository;
+> replace the old path in your imports and `go.mod`.
+
 A [go-fs](https://github.com/ungerik/go-fs) file system for SFTP servers,
 built on [github.com/pkg/sftp](https://github.com/pkg/sftp) and
 `golang.org/x/crypto/ssh`.
@@ -9,7 +14,7 @@ built on [github.com/pkg/sftp](https://github.com/pkg/sftp) and
 Get the backend together with the go-fs core module, at the same version:
 
 ```bash
-go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/sftpfs@v1.0.0-rc.8
+go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/sftpfs@v1.0.0-rc.9
 ```
 
 ## Usage
@@ -22,8 +27,8 @@ import (
 
     "golang.org/x/crypto/ssh/knownhosts"
 
-    "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/sftpfs"
+    "unger.software/go-fs"
+    "unger.software/go-fs/sftpfs"
 )
 
 func main() {

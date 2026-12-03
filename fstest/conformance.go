@@ -17,8 +17,8 @@ import (
 	"testing/iotest"
 	"time"
 
-	fs "github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fsimpl"
+	fs "unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
 )
 
 // Seed describes the directory tree the conformance suite expects

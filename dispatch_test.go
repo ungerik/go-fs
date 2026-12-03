@@ -18,9 +18,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fsimpl"
-	"github.com/ungerik/go-fs/fstest"
+	"unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
+	"unger.software/go-fs/fstest"
 )
 
 // minimalFileSystem implements nothing but fs.FileSystem and

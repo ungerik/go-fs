@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 func TestMove_CrossFileSystemKeepsSourceWhenUploadFails(t *testing.T) {

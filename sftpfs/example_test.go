@@ -8,8 +8,8 @@ import (
 
 	"golang.org/x/crypto/ssh/knownhosts"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/sftpfs"
+	"unger.software/go-fs"
+	"unger.software/go-fs/sftpfs"
 )
 
 // ExampleDial connects to an SSH server, verifying its host key with

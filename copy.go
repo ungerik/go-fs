@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs/fsimpl"
 )
 
 const copyBufferSize = 1024 * 1024 * 4

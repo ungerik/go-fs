@@ -15,8 +15,8 @@ from anywhere in your program.
 Get the backend together with the core module, at the same version:
 
 ```bash
-go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/s3fs@v1.0.0-rc.8 # or sftpfs, ftpfs, smbfs, webdavfs, azureblobfs, dropboxfs
-go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/gitfs@v1.0.0-rc.8 # gitfs is new in v1.0.0-rc.8
+go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/s3fs@v1.0.0-rc.9 # or sftpfs, ftpfs, smbfs, webdavfs, azureblobfs, dropboxfs
+go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/gitfs@v1.0.0-rc.9 # gitfs is new in v1.0.0-rc.8
 ```
 
 ## The constructor rule every backend follows
@@ -87,8 +87,8 @@ err = backendFS.RootDir().Join("dir", "file.txt").WriteAllString(ctx, "...")
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/s3fs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/s3fs"
 )
 
 // Default AWS credential chain (env, ~/.aws/config, IAM role, ...)
@@ -129,8 +129,8 @@ Credential setup, S3-compatible services and the full concept mapping are in
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/sftpfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/sftpfs"
     "golang.org/x/crypto/ssh/knownhosts"
 )
 
@@ -202,8 +202,8 @@ part of the prefix, so the files are `sftp://user@host/path`.
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/ftpfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/ftpfs"
 )
 
 ftpFS, err := ftpfs.Dial(ctx, "ftps://example.com", &ftpfs.Options{
@@ -249,8 +249,8 @@ like the one of `sftpfs`.
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/smbfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/smbfs"
 )
 
 smbFS, err := smbfs.Dial(ctx, "smb://nas.local/documents", &smbfs.Options{
@@ -286,8 +286,8 @@ the user write bit survives a round trip.
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/webdavfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/webdavfs"
 )
 
 davFS, err := webdavfs.New(ctx,
@@ -330,8 +330,8 @@ backs `Stat` and `ListDir`, `MOVE` and `COPY` are native, and readers seek with
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/azureblobfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/azureblobfs"
 )
 
 blobFS, err := azureblobfs.NewFromConnectionString(ctx,
@@ -361,8 +361,8 @@ modification time by setting blob metadata.
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/dropboxfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/dropboxfs"
 )
 
 dbxFS, err := dropboxfs.New(ctx, accessToken, &dropboxfs.Options{CacheTimeout: 5 * time.Minute})
@@ -396,8 +396,8 @@ No dialing, no credentials, just a side-effect import:
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    _ "github.com/ungerik/go-fs/httpfs"
+    fs "unger.software/go-fs"
+    _ "unger.software/go-fs/httpfs"
 )
 
 data, err := fs.File("https://example.com/file.txt").ReadAll(ctx)
@@ -418,8 +418,8 @@ err := httpfs.NewAndRegister("https://api.example.com/", &httpfs.Options{
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/gitfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/gitfs"
 )
 
 repo, err := gitfs.New(ctx, "https://github.com/ungerik/go-fs.git", "v1.0.0-rc.6", nil)

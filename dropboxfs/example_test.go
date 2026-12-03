@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/dropboxfs"
+	"unger.software/go-fs"
+	"unger.software/go-fs/dropboxfs"
 )
 
 // ExampleNew connects to a Dropbox account and registers it,

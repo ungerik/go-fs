@@ -6,7 +6,7 @@ import (
 	"io"
 	iofs "io/fs"
 
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs/fsimpl"
 )
 
 // FileReader is the read-only view of a file that File and MemFile implement.

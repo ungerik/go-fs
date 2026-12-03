@@ -60,9 +60,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fsimpl"
-	"github.com/ungerik/go-fs/internal/dirtree"
+	"unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
+	"unger.software/go-fs/internal/dirtree"
 )
 
 const (

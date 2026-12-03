@@ -1,7 +1,7 @@
 # uuiddir
 
 ```go
-import "github.com/ungerik/go-fs/uuiddir"
+import "unger.software/go-fs/uuiddir"
 ```
 
 Stores an unlimited number of UUID-named directories without ever putting too
@@ -161,8 +161,8 @@ import (
     "context"
     "fmt"
 
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/uuiddir"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/uuiddir"
 )
 
 func main() {

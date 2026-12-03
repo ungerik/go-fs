@@ -14,8 +14,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/ungerik/go-fs/gitfs/internal/object"
-	"github.com/ungerik/go-fs/gitfs/internal/pktline"
+	"unger.software/go-fs/gitfs/internal/object"
+	"unger.software/go-fs/gitfs/internal/pktline"
 )
 
 // ErrProtocolV2Required is returned by Discover for servers

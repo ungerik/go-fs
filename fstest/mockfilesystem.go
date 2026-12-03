@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	fs "github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fsimpl"
+	fs "unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
 )
 
 var (

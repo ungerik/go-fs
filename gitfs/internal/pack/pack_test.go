@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ungerik/go-fs/gitfs/internal/object"
+	"unger.software/go-fs/gitfs/internal/object"
 )
 
 // deltaSize encodes a size of a delta header.

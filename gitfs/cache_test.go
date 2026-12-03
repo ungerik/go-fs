@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/ungerik/go-fs/gitfs/internal/object"
+	"unger.software/go-fs/gitfs/internal/object"
 )
 
 func TestBlobCache(t *testing.T) {

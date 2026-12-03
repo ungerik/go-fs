@@ -10,7 +10,7 @@ wrote, see [Run the conformance suite](howto-run-the-conformance-suite.md).
 ## Prerequisites
 
 - Go 1.26 or newer
-- `github.com/ungerik/go-fs` in your `go.mod`
+- `unger.software/go-fs` in your `go.mod`
 - Code that takes files as `fs.File` or `fs.FileReader` rather than opening
   paths itself
 

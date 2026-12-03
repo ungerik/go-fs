@@ -26,9 +26,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/webdav"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fsimpl"
-	"github.com/ungerik/go-fs/fstest"
+	"unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
+	"unger.software/go-fs/fstest"
 )
 
 // newTestFS returns a registered file system for the server srv below

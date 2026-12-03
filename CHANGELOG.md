@@ -5,6 +5,29 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses Go's `vMAJOR.MINOR.PATCH` tag scheme.
 
+## [1.0.0-rc.9] - 2026-12-03
+
+Ninth release candidate: the module path moves to `unger.software/go-fs`.
+The code and the API are unchanged.
+
+### Changed
+
+- The module path is `unger.software/go-fs`, the backends'
+  `unger.software/go-fs/<backend>` and the command line tool's
+  `unger.software/go-fs/cmd/gofs`. The code stays at
+  github.com/ungerik/go-fs; unger.software answers the go command's import
+  path lookup with that repository. Versions up to v1.0.0-rc.8 remain
+  `github.com/ungerik/go-fs`, and are not moved.
+- Until v1.0.0, `go get unger.software/go-fs` needs the version: without
+  one, the go command picks v0.1.0, the highest release tag, which is a
+  version of the old path and fails.
+
+### Upgrading
+
+- Replace `github.com/ungerik/go-fs` with `unger.software/go-fs` in every
+  import and `go.mod`, then `go get unger.software/go-fs@v1.0.0-rc.9` and
+  the backends at the same version ([MIGRATION_v1.md](docs/MIGRATION_v1.md#the-module-path)).
+
 ## [1.0.0-rc.8] - 2026-11-14
 
 Eighth release candidate: `gitfs`, a read-only file system for a commit of

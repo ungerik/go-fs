@@ -74,11 +74,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fsimpl"
-	"github.com/ungerik/go-fs/gitfs/internal/object"
-	"github.com/ungerik/go-fs/gitfs/internal/pack"
-	"github.com/ungerik/go-fs/gitfs/internal/protocol"
+	"unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
+	"unger.software/go-fs/gitfs/internal/object"
+	"unger.software/go-fs/gitfs/internal/pack"
+	"unger.software/go-fs/gitfs/internal/protocol"
 )
 
 const (

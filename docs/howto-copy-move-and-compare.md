@@ -5,7 +5,7 @@ disk — and check whether two files or directories hold the same content.
 
 ## Prerequisites
 
-- `github.com/ungerik/go-fs` in your `go.mod`
+- `unger.software/go-fs` in your `go.mod`
 - The backends you are using imported and registered, see
   [Connect a remote backend](howto-connect-a-remote-backend.md)
 

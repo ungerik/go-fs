@@ -15,8 +15,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	fs "github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fsimpl"
+	fs "unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
 )
 
 // timeFormat is the format of modification times in the output

@@ -18,10 +18,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fstest"
-	"github.com/ungerik/go-fs/gitfs/internal/gittest"
-	"github.com/ungerik/go-fs/gitfs/internal/object"
+	"unger.software/go-fs"
+	"unger.software/go-fs/fstest"
+	"unger.software/go-fs/gitfs/internal/gittest"
+	"unger.software/go-fs/gitfs/internal/object"
 )
 
 var testCommitTime = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)

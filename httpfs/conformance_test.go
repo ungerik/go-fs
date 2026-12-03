@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fstest"
+	"unger.software/go-fs"
+	"unger.software/go-fs/fstest"
 )
 
 func TestConformance(t *testing.T) {

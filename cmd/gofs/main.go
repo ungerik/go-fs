@@ -265,7 +265,7 @@ func (c *cli) version(ctx context.Context, flags *flag.FlagSet, args []string) e
 	// the same as its own for a release of gofs, see go.mod
 	libVersion := "unknown"
 	for _, dep := range info.Deps {
-		if dep.Path == "github.com/ungerik/go-fs" {
+		if dep.Path == "unger.software/go-fs" {
 			libVersion = cmp.Or(dep.Version, "(devel)")
 		}
 	}

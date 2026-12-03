@@ -1,11 +1,16 @@
 go-fs
 =====
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/ungerik/go-fs.svg)](https://pkg.go.dev/github.com/ungerik/go-fs)
-[![Go Report Card](https://goreportcard.com/badge/github.com/ungerik/go-fs)](https://goreportcard.com/report/github.com/ungerik/go-fs)
+[![Go Reference](https://pkg.go.dev/badge/unger.software/go-fs.svg)](https://pkg.go.dev/unger.software/go-fs)
+[![Go Report Card](https://goreportcard.com/badge/unger.software/go-fs)](https://goreportcard.com/report/unger.software/go-fs)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/ungerik/go-fs)](https://github.com/ungerik/go-fs)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![GitHub release](https://img.shields.io/github/v/release/ungerik/go-fs?include_prereleases)](https://github.com/ungerik/go-fs/releases)
+
+> [!IMPORTANT]
+> **New import path: `unger.software/go-fs`** since v1.0.0-rc.9.
+> Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs`. The code stays in this GitHub repository;
+> replace the old path in your imports and `go.mod`.
 
 One file API for Go over the local disk, memory, S3, Azure Blob Storage,
 SFTP, FTP, SMB, WebDAV, Dropbox, HTTP, git repositories, and ZIP and tar archives. A file is a
@@ -16,12 +21,13 @@ Install
 -------
 
 ```bash
-go get github.com/ungerik/go-fs@v1.0.0-rc.8
+go get unger.software/go-fs@v1.0.0-rc.9
 ```
 
-Requires Go 1.26 or newer. v1.0.0-rc.8 is the release candidate for v1.0.0,
-which freezes the v1 API. Until v1.0.0 is tagged, `go get` without a version
-installs v0.1.0, whose API differs; [docs/MIGRATION_v1.md](docs/MIGRATION_v1.md)
+Requires Go 1.26 or newer. v1.0.0-rc.9 is the release candidate for v1.0.0,
+which freezes the v1 API. Until v1.0.0 is tagged, give the version: `go get`
+without one picks v0.1.0, the highest release tag, which is a version of the
+old module path and fails; [docs/MIGRATION_v1.md](docs/MIGRATION_v1.md)
 covers the upgrade from v0.x.
 
 `httpfs`, `zipfs`, `tarfs` and `multipartfs` come with the core module. The
@@ -29,8 +35,8 @@ network backends are modules of their own: get the ones you use together
 with the core module, at the same version.
 
 ```bash
-go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/s3fs@v1.0.0-rc.8 # or azureblobfs, sftpfs, ftpfs, smbfs, webdavfs, dropboxfs
-go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/gitfs@v1.0.0-rc.8 # gitfs is new in v1.0.0-rc.8
+go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/s3fs@v1.0.0-rc.9 # or azureblobfs, sftpfs, ftpfs, smbfs, webdavfs, dropboxfs
+go get unger.software/go-fs@v1.0.0-rc.9 unger.software/go-fs/gitfs@v1.0.0-rc.9 # gitfs is new in v1.0.0-rc.8
 ```
 
 Example
@@ -38,9 +44,9 @@ Example
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    _ "github.com/ungerik/go-fs/httpfs" // registers http:// and https://
-    "github.com/ungerik/go-fs/s3fs"
+    fs "unger.software/go-fs"
+    _ "unger.software/go-fs/httpfs" // registers http:// and https://
+    "unger.software/go-fs/s3fs"
 )
 
 // countWords works on every file system
@@ -125,7 +131,7 @@ Documentation
 [Getting started](docs/tutorial-getting-started.md) runs the same code
 against the local disk, memory, HTTP and a git repository. [docs/](docs/README.md) indexes every
 guide and backend README, and the full API is on
-[pkg.go.dev](https://pkg.go.dev/github.com/ungerik/go-fs). The rest of this
+[pkg.go.dev](https://pkg.go.dev/unger.software/go-fs). The rest of this
 README is a tour of the API.
 
 What go-fs protects against
@@ -302,8 +308,8 @@ HTTP form request that contains an uploaded file:
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/multipartfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/multipartfs"
 )
 
 multipartFS, err := multipartfs.NewFromRequest(request, maxUploadMemory, "") // "" = random id
@@ -348,8 +354,8 @@ Handy to pass string literals of local paths or URIs to functions:
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    _ "github.com/ungerik/go-fs/httpfs" // HTTP reading works when httpfs is imported
+    fs "unger.software/go-fs"
+    _ "unger.software/go-fs/httpfs" // HTTP reading works when httpfs is imported
 )
 
 func readFile(f fs.File) { /* ... */ }
@@ -1046,8 +1052,8 @@ and renaming, truncating, and dialing connections.
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    _ "github.com/ungerik/go-fs/httpfs"
+    fs "unger.software/go-fs"
+    _ "unger.software/go-fs/httpfs"
 )
 
 data, err := fs.File("https://example.com/file.txt").ReadAll(ctx)
@@ -1071,8 +1077,8 @@ server unchanged. [httpfs/README.md](httpfs/README.md) has the details.
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/gitfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/gitfs"
 )
 
 // The latest commit of the default branch, or pass a branch, tag or commit ID
@@ -1103,8 +1109,8 @@ like `git+https://github.com/ungerik/go-fs.git@v1.0.0-rc.6`.
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/s3fs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/s3fs"
 )
 
 // Using the default AWS credential chain
@@ -1134,8 +1140,8 @@ settings for each S3-compatible service and the full concept mapping.
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/sftpfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/sftpfs"
     "golang.org/x/crypto/ssh/knownhosts"
 )
 
@@ -1172,8 +1178,8 @@ concept mapping.
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/ftpfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/ftpfs"
 )
 
 err := ftpfs.DialAndRegister(ctx, "ftps://example.com", &ftpfs.Options{
@@ -1199,8 +1205,8 @@ mapping.
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/dropboxfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/dropboxfs"
 )
 
 dbxFS, err := dropboxfs.New(ctx, accessToken, &dropboxfs.Options{CacheTimeout: 5 * time.Minute})
@@ -1227,8 +1233,8 @@ setup and how to run the tests against a real account.
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/webdavfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/webdavfs"
 )
 
 davFS, err := webdavfs.New(ctx, "https://cloud.example.com/remote.php/dav/files/alice",
@@ -1254,8 +1260,8 @@ the full concept mapping.
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/smbfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/smbfs"
 )
 
 smbFS, err := smbfs.Dial(ctx, "smb://nas.local/documents", &smbfs.Options{
@@ -1285,8 +1291,8 @@ full concept mapping.
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/azureblobfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/azureblobfs"
 )
 
 blobFS, err := azureblobfs.NewFromConnectionString(ctx, os.Getenv("AZURE_STORAGE_CONNECTION_STRING"), "assets", nil)
@@ -1312,8 +1318,8 @@ the full concept mapping.
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/zipfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/zipfs"
 )
 
 // Read a ZIP archive as a file system
@@ -1351,8 +1357,8 @@ The same for tar archives, optionally gzip compressed (`.tar.gz`, `.tgz`):
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/tarfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/tarfs"
 )
 
 tarFS, err := tarfs.NewReader(fs.File("backup.tar.gz"), "")

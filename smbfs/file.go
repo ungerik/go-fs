@@ -9,7 +9,7 @@ import (
 
 	"github.com/cloudsoda/go-smb2"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 // file is an open SMB file handle with the io semantics of os.File:

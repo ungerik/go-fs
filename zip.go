@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ungerik/go-fs/internal/zipname"
+	"unger.software/go-fs/internal/zipname"
 )
 
 // UnzipToMemFilesMaxSize is the maximum total uncompressed size

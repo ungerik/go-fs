@@ -8,7 +8,7 @@ Usage: ./gofs-require.sh [VERSION]
        ./gofs-require.sh --run COMMAND [ARG...]
 
 cmd/gofs requires the go-fs modules by version, without replace directives,
-so that "go install github.com/ungerik/go-fs/cmd/gofs@<version>" works.
+so that "go install unger.software/go-fs/cmd/gofs@<version>" works.
 The release PR lets cmd/gofs require the version it releases, before the
 tags of that version exist.
 
@@ -44,7 +44,10 @@ die() {
 }
 
 root=$(cd "$(dirname "$0")" && pwd)
-module_root=github.com/ungerik/go-fs
+module_root=unger.software/go-fs
+# repo_url is where https://unger.software/go-fs?go-get=1 sends the go command
+# for the code of the go-fs modules
+repo_url=https://github.com/ungerik/go-fs
 gomod=$root/cmd/gofs/go.mod
 gowork=$root/go.work
 
@@ -129,10 +132,12 @@ resolve_untagged() {
 	# shellcheck disable=SC2086 # word splitting of the refspec list is intended
 	git -C "$root" push -q --no-verify "$tmp/repo.git" $refspecs
 
-	# The go command clones https://github.com/ungerik/go-fs for the go-fs
-	# modules, which git rewrites to the temporary repository
+	# The go command asks unger.software where the go-fs modules live and
+	# clones the repo_url it answers with, which git rewrites to the
+	# temporary repository. So the import path lookup must answer, even
+	# for versions that are not tagged yet.
 	local n=${GIT_CONFIG_COUNT:-0}
-	export "GIT_CONFIG_KEY_$n=url.$tmp/repo.git.insteadOf" "GIT_CONFIG_VALUE_$n=https://$module_root"
+	export "GIT_CONFIG_KEY_$n=url.$tmp/repo.git.insteadOf" "GIT_CONFIG_VALUE_$n=$repo_url"
 	n=$((n + 1))
 	export "GIT_CONFIG_KEY_$n=protocol.file.allow" "GIT_CONFIG_VALUE_$n=always"
 	export GIT_CONFIG_COUNT=$((n + 1))

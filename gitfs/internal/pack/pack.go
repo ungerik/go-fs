@@ -13,7 +13,7 @@ import (
 	"hash"
 	"io"
 
-	"github.com/ungerik/go-fs/gitfs/internal/object"
+	"unger.software/go-fs/gitfs/internal/object"
 )
 
 // Object is an object read from a packfile.
