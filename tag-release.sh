@@ -12,7 +12,12 @@ Releases the version in the VERSION file for every module of go.work:
      HEAD equals origin/master, CHANGELOG.md has a heading for the version,
      cmd/gofs requires the version of the go-fs modules with the checksums
      of HEAD (./gofs-require.sh --check) and none of the release tags
-     exists yet;
+     exists yet, so no existing tag is ever moved; that every module path
+     is unger.software/go-fs[/<dir>] and the version is above
+     v1.0.0-rc.8, the last version of the old module path
+     github.com/ungerik/go-fs: a tag is a version of both paths, because
+     unger.software sends the go command to this repository, and the
+     go.mod of the tagged commit decides which path it belongs to;
   2. creates the annotated tags vX for the root module and <dir>/vX for
      every other module, except the tools module, which only pins
      development tools and is never tagged;
@@ -36,6 +41,11 @@ die() {
 }
 
 cd "$(dirname "$0")"
+
+module_root=unger.software/go-fs
+# The tags up to this version are versions of github.com/ungerik/go-fs,
+# the later ones of unger.software/go-fs
+last_github_version=v1.0.0-rc.8
 
 dry_run=false
 check=false
@@ -146,7 +156,60 @@ changelog_section() {
 	' CHANGELOG.md
 }
 
+# semver_cmp prints -1, 0 or 1 if the version $1 is lower than, equal to or
+# higher than the version $2, by the precedence rules of Semantic Versioning
+semver_cmp() {
+	awk -v a="$1" -v b="$2" '
+		function cmp_ident(x, y,  xn, yn) {
+			xn = x ~ /^[0-9]+$/
+			yn = y ~ /^[0-9]+$/
+			if (xn && yn) return (x + 0 < y + 0) ? -1 : (x + 0 > y + 0)
+			if (xn) return -1
+			if (yn) return 1
+			return (x < y) ? -1 : (x > y)
+		}
+		function split_version(v, core, pre,  i) {
+			sub(/^v/, "", v)
+			sub(/[+].*/, "", v)
+			i = index(v, "-")
+			pre[0] = i ? substr(v, i + 1) : ""
+			split(i ? substr(v, 1, i - 1) : v, core, ".")
+		}
+		BEGIN {
+			split_version(a, ca, pa)
+			split_version(b, cb, pb)
+			for (i = 1; i <= 3; i++) {
+				if (ca[i] + 0 != cb[i] + 0) { print (ca[i] + 0 < cb[i] + 0) ? -1 : 1; exit }
+			}
+			# A version without pre-release is above its pre-releases
+			if (pa[0] == "" || pb[0] == "") { print (pa[0] == pb[0]) ? 0 : (pa[0] == "") ? 1 : -1; exit }
+			na = split(pa[0], ia, ".")
+			nb = split(pb[0], ib, ".")
+			for (i = 1; i <= na && i <= nb; i++) {
+				r = cmp_ident(ia[i], ib[i])
+				if (r) { print r; exit }
+			}
+			print (na < nb) ? -1 : (na > nb)
+		}
+	'
+}
+
 echo "Releasing $version"
+
+# Every tag of this script is a version of unger.software/go-fs, both by the
+# module paths of HEAD and above the versions of github.com/ungerik/go-fs
+while read -r path dir; do
+	case "$dir" in
+	"$root/tools") continue ;;
+	"$root") want=$module_root ;;
+	*) want="$module_root/${dir#"$root"/}" ;;
+	esac
+	rel=${dir#"$root"}
+	rel=${rel#/}
+	[ "$path" = "$want" ] || problem "${rel:-.}/go.mod declares $path, not $want: the tags after $last_github_version are versions of $module_root"
+done <<<"$module_list"
+[ "$(semver_cmp "$version" "$last_github_version")" = 1 ] ||
+	problem "$version is not above $last_github_version: the tags up to $last_github_version are versions of github.com/ungerik/go-fs"
 
 branch=$(git symbolic-ref --quiet --short HEAD || true)
 [ "$branch" = master ] || problem "on branch ${branch:-(detached HEAD)}, releases are tagged on master"
