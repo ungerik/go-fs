@@ -14,7 +14,7 @@ import (
 	"unger.software/go-fs"
 )
 
-// The online tests read unger.software/go-fs itself at release tags,
+// The online tests read the go-fs repository itself at release tags,
 // whose content never changes. They need public internet access and run
 // only with GOFS_ONLINE_TESTS=1. GITHUB_TOKEN is used if set, it raises
 // the rate limit of the GitHub REST API.
@@ -142,9 +142,9 @@ func TestOnlineRefs(t *testing.T) {
 		// tree of the root directory and the content
 		require.Len(t, requests, 5)
 		assert.Equal(t, []string{
-			"GET unger.software/go-fs.git/info/refs",
-			"POST unger.software/go-fs.git/git-upload-pack",
-			"POST unger.software/go-fs.git/git-upload-pack",
+			"GET github.com/ungerik/go-fs.git/info/refs",
+			"POST github.com/ungerik/go-fs.git/git-upload-pack",
+			"POST github.com/ungerik/go-fs.git/git-upload-pack",
 		}, requests[:3])
 		assert.True(t, strings.HasPrefix(requests[3], "GET api.github.com/repos/ungerik/go-fs/git/trees/"), requests[3])
 		assert.Equal(t, "GET raw.githubusercontent.com/ungerik/go-fs/"+gfs.Commit()+"/README.md", requests[4])
