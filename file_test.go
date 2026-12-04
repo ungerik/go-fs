@@ -25,7 +25,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs/fsimpl"
 )
 
 func TestInvalidFile(t *testing.T) {

@@ -19,18 +19,18 @@ use (
 	./webdavfs
 )
 
-replace github.com/ungerik/go-fs v1.0.0-rc.8 => .
+replace unger.software/go-fs v1.0.0 => .
 
-replace github.com/ungerik/go-fs/azureblobfs v1.0.0-rc.8 => ./azureblobfs
+replace unger.software/go-fs/azureblobfs v1.0.0 => ./azureblobfs
 
-replace github.com/ungerik/go-fs/dropboxfs v1.0.0-rc.8 => ./dropboxfs
+replace unger.software/go-fs/dropboxfs v1.0.0 => ./dropboxfs
 
-replace github.com/ungerik/go-fs/ftpfs v1.0.0-rc.8 => ./ftpfs
+replace unger.software/go-fs/ftpfs v1.0.0 => ./ftpfs
 
-replace github.com/ungerik/go-fs/s3fs v1.0.0-rc.8 => ./s3fs
+replace unger.software/go-fs/s3fs v1.0.0 => ./s3fs
 
-replace github.com/ungerik/go-fs/sftpfs v1.0.0-rc.8 => ./sftpfs
+replace unger.software/go-fs/sftpfs v1.0.0 => ./sftpfs
 
-replace github.com/ungerik/go-fs/smbfs v1.0.0-rc.8 => ./smbfs
+replace unger.software/go-fs/smbfs v1.0.0 => ./smbfs
 
-replace github.com/ungerik/go-fs/webdavfs v1.0.0-rc.8 => ./webdavfs
+replace unger.software/go-fs/webdavfs v1.0.0 => ./webdavfs

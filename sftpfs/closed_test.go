@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 // TestClosedFileSystem verifies that a closed SFTP file system returns

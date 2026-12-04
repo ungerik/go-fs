@@ -10,7 +10,7 @@ import (
 	"slices"
 	"testing/fstest"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 // ExampleFile shows the path methods of File, which are pure string

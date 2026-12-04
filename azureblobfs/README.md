@@ -1,5 +1,10 @@
 # Azure Blob Storage File System
 
+> [!IMPORTANT]
+> **New import path: `unger.software/go-fs/azureblobfs`** since v1.0.0.
+> Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/azureblobfs`. The code stays in this GitHub repository;
+> replace the old path in your imports and `go.mod`.
+
 A [go-fs](https://github.com/ungerik/go-fs) file system for Azure Blob
 Storage containers, built on the
 [Azure SDK for Go](https://github.com/Azure/azure-sdk-for-go)
@@ -10,7 +15,7 @@ Storage containers, built on the
 Get the backend together with the go-fs core module, at the same version:
 
 ```bash
-go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/azureblobfs@v1.0.0-rc.8
+go get unger.software/go-fs unger.software/go-fs/azureblobfs
 ```
 
 ## Usage
@@ -20,8 +25,8 @@ import (
     "context"
     "os"
 
-    "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/azureblobfs"
+    "unger.software/go-fs"
+    "unger.software/go-fs/azureblobfs"
 )
 
 func main() {

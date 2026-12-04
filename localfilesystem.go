@@ -21,7 +21,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 	"github.com/pkg/xattr"
 
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs/fsimpl"
 )
 
 const (

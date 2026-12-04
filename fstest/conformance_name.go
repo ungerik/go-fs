@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	fs "github.com/ungerik/go-fs"
+	fs "unger.software/go-fs"
 )
 
 // validNames are names that every file system can write,

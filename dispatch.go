@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs/fsimpl"
 )
 
 // This file contains the functions that the File methods use to call
@@ -642,7 +642,11 @@ func fsMove(ctx context.Context, fileSystem FileSystem, srcPath, destPath string
 // the base layer of an overlay to its path in the upper layer, which removing
 // the source would remove, and a directory into itself, also into a directory
 // that it shows through a SubFileSystem or in a layer of an overlay, see
-// isInsideDirView, are errors wrapping [os.ErrInvalid].
+// isInsideDirView, are errors wrapping [os.ErrInvalid]. So is moving
+// a directory below a path that may be another spelling of it on a file
+// system that is not local, like another case or Unicode normalization of
+// its name on a server that matches names that way, see mayCopyIntoDirAlias,
+// also onto such a path, which Move takes for a directory to move into.
 //
 // A directory is copied to destPath, which didn't exist, so every entry of
 // the copy is new, see treeCopier.newDestDir: an existing entry where the
@@ -807,6 +811,11 @@ func moveByCopy(ctx context.Context, srcFS FileSystem, srcPath string, destFS Fi
 	if srcIsDir && isCopyIntoItself(srcFS, srcPath, srcRead, srcReadPath, destFS, destPath) {
 		return fmt.Errorf("%w: can't move directory %s into itself at %s", os.ErrInvalid, errSubject(src), errSubject(dest))
 	}
+	if srcIsDir && readOK && mayCopyIntoDirAlias(ctx, srcRead, srcReadPath, destFS, destPath) {
+		// Also a move onto another spelling of the source, which Move
+		// takes for an existing directory to move the source into
+		return fmt.Errorf("%w: can't move directory %s to %s, which may be inside it under another case or Unicode normalization of its name", os.ErrInvalid, errSubject(src), errSubject(dest))
+	}
 	// Through SubFileSystems and OverlayFileSystems also of other
 	// file systems than the local one, compared by path
 	if destTarget, destTargetPath, _, ok := writeTarget(destFS, destPath); ok {
@@ -880,25 +889,9 @@ func moveByCopy(ctx context.Context, srcFS FileSystem, srcPath string, destFS Fi
 					evalSrc, evalDest = resolvedSrc, resolvedDest
 				}
 				// The paths may name the same file on a server that matches
-				// names by case, like a case-insensitive disk, or by Unicode
-				// normalization, like Cloudflare R2 and macOS, if their volumes
-				// are equal ignoring case, they have the same number of
-				// elements, and every pair of elements is equal ignoring case
-				// or has a rune that is not ASCII. Other Unicode normalizations
-				// of a name only differ in such runes, without the
-				// normalization tables nothing more can be told.
-				otherSpelling := !sameFile && !moveLink && isSameFileInfo(srcInfo, destInfo) &&
-					strings.EqualFold(evalSrc[:fsVolumeLen(evalFS, evalSrc)], evalDest[:fsVolumeLen(evalFS, evalDest)])
-				if otherSpelling {
-					srcElems, destElems := fsSplitPath(evalFS, evalSrc), fsSplitPath(evalFS, evalDest)
-					otherSpelling = len(srcElems) == len(destElems)
-					isNonASCII := func(r rune) bool { return r > unicode.MaxASCII }
-					for i := 0; otherSpelling && i < len(srcElems); i++ {
-						otherSpelling = strings.EqualFold(srcElems[i], destElems[i]) ||
-							strings.ContainsFunc(srcElems[i], isNonASCII) || strings.ContainsFunc(destElems[i], isNonASCII)
-					}
-				}
-				if otherSpelling {
+				// names by case or by Unicode normalization, see
+				// mayBeOtherSpelling, if the files look the same
+				if !sameFile && !moveLink && isSameFileInfo(srcInfo, destInfo) && mayBeOtherSpelling(evalFS, evalSrc, evalDest) {
 					// Another case or Unicode normalization of the name, which
 					// removing the source would remove, can't be told from
 					// another file with the same size, modification time and
@@ -1030,6 +1023,32 @@ func isSubPath(fileSystem FileSystem, dirPath, filePath string) bool {
 	dir := fsSplitPath(fileSystem, dirPath)
 	file := fsSplitPath(fileSystem, filePath)
 	return len(file) > len(dir) && slices.Equal(dir, file[:len(dir)])
+}
+
+// mayBeOtherSpelling reports if the paths a and b of fileSystem may name the
+// same entry on a server that matches names by case, like a case-insensitive
+// disk, or by Unicode normalization, like Cloudflare R2 and macOS: their
+// volumes are equal ignoring case, they have the same number of elements,
+// and every pair of elements is equal ignoring case or has a rune that is not
+// ASCII. Other Unicode normalizations of a name only differ in such runes,
+// without the normalization tables nothing more can be told. Equal paths
+// may also name the same entry, the callers compare them first.
+func mayBeOtherSpelling(fileSystem FileSystem, a, b string) bool {
+	if !strings.EqualFold(a[:fsVolumeLen(fileSystem, a)], b[:fsVolumeLen(fileSystem, b)]) {
+		return false
+	}
+	aElems, bElems := fsSplitPath(fileSystem, a), fsSplitPath(fileSystem, b)
+	if len(aElems) != len(bElems) {
+		return false
+	}
+	isNonASCII := func(r rune) bool { return r > unicode.MaxASCII }
+	for i := range aElems {
+		if !strings.EqualFold(aElems[i], bElems[i]) &&
+			!strings.ContainsFunc(aElems[i], isNonASCII) && !strings.ContainsFunc(bElems[i], isNonASCII) {
+			return false
+		}
+	}
+	return true
 }
 
 // isValidName reports if name can be the name of a directory entry

@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 // TestFile verifies the io semantics of file handles: ReadAt returned

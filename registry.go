@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs/fsimpl"
 )
 
 // PrefixSeparator separates the scheme of a file system URI

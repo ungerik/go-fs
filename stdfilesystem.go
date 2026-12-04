@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs/fsimpl"
 )
 
 // StdFileSystemPrefix is the URI prefix of StdFileSystem, followed by the id.

@@ -6,7 +6,7 @@ import (
 	"hash"
 	"io"
 
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs/fsimpl"
 )
 
 // ContentHashFunc is used to return the string representation of a content hash

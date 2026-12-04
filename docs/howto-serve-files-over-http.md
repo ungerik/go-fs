@@ -5,7 +5,7 @@ Serve a single file, a whole directory, or embedded assets through
 
 ## Prerequisites
 
-- `github.com/ungerik/go-fs` in your `go.mod`
+- `unger.software/go-fs` in your `go.mod`
 - A `net/http` server
 
 ## Serve a single file

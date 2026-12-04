@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 func TestParseAddress(t *testing.T) {

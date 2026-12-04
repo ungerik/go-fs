@@ -111,7 +111,13 @@ func JoinCleanFilePath(uriParts ...string) File {
 // and a destination that may be another case or Unicode normalization of the
 // name and has the size, modification time and permissions of source, which
 // may be source on a server that matches names by case or by normalization,
-// like Cloudflare R2. A move between a SubFileSystem and its parent that is not local
+// like Cloudflare R2. For the same reason it refuses to move a directory
+// below a path that may be another case or Unicode normalization of it,
+// like "Dir/x" or "Dir" for "dir", where the copy would copy itself without
+// end, if Stat reports a directory with the modification time and
+// permissions of source there that lists the same entries, with an error
+// wrapping [os.ErrInvalid].
+// A move between a SubFileSystem and its parent that is not local
 // uses the native Move of the parent if it has one, except for a symbolic
 // link. The root directory of a SubFileSystem is never moved,
 // that is an error wrapping [os.ErrInvalid].

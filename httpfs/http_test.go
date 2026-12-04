@@ -19,7 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 const testFileContent = "# go-fs\n\nA unified file system for Go.\n"

@@ -32,8 +32,8 @@ import (
 
 	"github.com/pkg/sftp"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
 )
 
 const (

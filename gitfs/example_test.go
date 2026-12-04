@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/gitfs"
+	"unger.software/go-fs"
+	"unger.software/go-fs/gitfs"
 )
 
 // ExampleNew prints the README of the latest commit of the default

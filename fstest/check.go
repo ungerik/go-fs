@@ -11,7 +11,7 @@ import (
 	"slices"
 	"testing"
 
-	fs "github.com/ungerik/go-fs"
+	fs "unger.software/go-fs"
 )
 
 // The check functions report a failed check with t.Errorf and return

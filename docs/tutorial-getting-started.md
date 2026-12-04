@@ -22,7 +22,7 @@ Create a directory and initialise a module:
 ```bash
 mkdir gofs-tutorial && cd gofs-tutorial
 go mod init example.com/gofs-tutorial
-go get github.com/ungerik/go-fs@v1.0.0-rc.8
+go get unger.software/go-fs
 ```
 
 Create `main.go`:
@@ -35,7 +35,7 @@ import (
 	"fmt"
 	"log"
 
-	fs "github.com/ungerik/go-fs"
+	fs "unger.software/go-fs"
 )
 
 func main() {
@@ -148,8 +148,8 @@ import (
 	"fmt"
 	"log"
 
-	fs "github.com/ungerik/go-fs"
-	_ "github.com/ungerik/go-fs/httpfs"
+	fs "unger.software/go-fs"
+	_ "unger.software/go-fs/httpfs"
 )
 ```
 
@@ -190,11 +190,11 @@ resolves to the invalid file system, never to a local path.**
 
 ## Step 4: Read a file from a GitHub repository
 
-A git repository is a file system too. Get the `gitfs` module, which is new
-in v1.0.0-rc.8, together with the core module at the same version:
+A git repository is a file system too. Get the `gitfs` module together
+with the core module at the same version:
 
 ```bash
-go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/gitfs@v1.0.0-rc.8
+go get unger.software/go-fs unger.software/go-fs/gitfs
 ```
 
 Add it to the imports:
@@ -205,9 +205,9 @@ import (
 	"fmt"
 	"log"
 
-	fs "github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/gitfs"
-	_ "github.com/ungerik/go-fs/httpfs"
+	fs "unger.software/go-fs"
+	"unger.software/go-fs/gitfs"
+	_ "unger.software/go-fs/httpfs"
 )
 ```
 
@@ -488,4 +488,4 @@ What you actually learned:
 - [Work with archives](howto-work-with-archives.md) — ZIP and tar as file systems
 - [Copy, move and compare](howto-copy-move-and-compare.md)
 - [Implement a file system](tutorial-implement-a-filesystem.md) — write your own backend
-- The full API on [pkg.go.dev](https://pkg.go.dev/github.com/ungerik/go-fs)
+- The full API on [pkg.go.dev](https://pkg.go.dev/unger.software/go-fs)

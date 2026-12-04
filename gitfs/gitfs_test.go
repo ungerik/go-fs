@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	iofs "io/fs"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,16 +13,17 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fstest"
-	"github.com/ungerik/go-fs/gitfs/internal/gittest"
-	"github.com/ungerik/go-fs/gitfs/internal/object"
+	"unger.software/go-fs"
+	"unger.software/go-fs/fstest"
+	"unger.software/go-fs/gitfs/internal/gittest"
+	"unger.software/go-fs/gitfs/internal/object"
 )
 
 var testCommitTime = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -450,17 +452,44 @@ func TestAuthentication(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestIsValidName(t *testing.T) {
+	invalid := []string{
+		"", ".", "..", "a/b", `a\b`, "\xff.txt",
+		".git", ".GIT", ".Git",
+		// NTFS strips trailing dots and spaces, "git~1" is the 8.3 short
+		// name of ".git", and ":" starts an alternate data stream
+		".git.", ".git ", ".git. .", ".GIT..", "git~1", "GIT~1", "git~1.", "git~1 ",
+		".git::$INDEX_ALLOCATION", ".git:stream", "git~1::$INDEX_ALLOCATION", ".git .:x",
+		// HFS+ ignores these code points
+		".g\u200cit", ".gi\u200dt", "\u200e.git", ".git\u200f", ".\u202agit", ".git\u202e",
+		".g\u206ait", ".git\u206f", "\ufeff.git", ".GIT\ufeff\ufeff", "\u200cgit~1",
+	}
+	for _, name := range invalid {
+		assert.False(t, isValidName(name), "%q", name)
+	}
+	valid := []string{
+		".gitignore", ".github", ".gitmodules", ".git~1", "git~2", "git~1.txt", "git", "a.git",
+		".git.txt", ".git_", "x:.git", ".g\u200bit", // U+200B is not ignored by HFS+
+	}
+	for _, name := range valid {
+		assert.True(t, isValidName(name), "%q", name)
+	}
+}
+
 func TestEntries(t *testing.T) {
 	server, httpServer := newTestServer(t)
 	repo := server.Repo
 	blob := repo.Add(object.TypeBlob, []byte("x"))
-	invalid := []string{".git", ".GIT", "..", ".", `a\b`, "a/b", "\xff.txt", ""}
+	invalid := []string{".git", ".GIT", "..", ".", `a\b`, "a/b", "\xff.txt", "",
+		// Names that Windows or macOS write into .git
+		".git.", ".git ", "GIT~1", ".git::$INDEX_ALLOCATION", ".g\u200cit"}
 	var entries []object.TreeEntry
 	for _, name := range invalid {
 		entries = append(entries, object.TreeEntry{Mode: object.ModeFile, Name: name, OID: blob})
 	}
 	entries = append(entries,
 		object.TreeEntry{Mode: object.ModeFile, Name: "valid.txt", OID: blob},
+		object.TreeEntry{Mode: object.ModeFile, Name: ".gitignore", OID: blob},
 		// Valid UTF-8, the GitHub API sends it like the invalid "\xff.txt"
 		object.TreeEntry{Mode: object.ModeFile, Name: "report\uFFFD.txt", OID: blob},
 		object.TreeEntry{Mode: 0o100664, Name: "group-writable.txt", OID: blob},
@@ -486,7 +515,7 @@ func TestEntries(t *testing.T) {
 			})
 			require.NoError(t, err)
 			// The same names with and without the GitHub shortcuts
-			assert.Equal(t, []string{".github", "group-writable.txt", "report\uFFFD.txt", "valid.txt"}, names)
+			assert.Equal(t, []string{".github", ".gitignore", "group-writable.txt", "report\uFFFD.txt", "valid.txt"}, names)
 
 			if github {
 				// Only the directory with the lossy name was read through
@@ -548,6 +577,92 @@ func TestReadAllReturnsACopy(t *testing.T) {
 	}
 }
 
+func TestTimeout(t *testing.T) {
+	server, httpServer := newTestServer(t)
+	// A server that stalls every fetch until the client gives up
+	var stall atomic.Bool
+	stall.Store(true)
+	server.BeforeFetch = func(ctx context.Context) {
+		if stall.Load() {
+			<-ctx.Done()
+		}
+	}
+
+	t.Run("Timeout", func(t *testing.T) {
+		gfs := newTestFS(t, repoURL(httpServer), "main", &Options{Timeout: 50 * time.Millisecond})
+		_, err := gfs.Stat("/README.md")
+		assert.ErrorIs(t, err, context.DeadlineExceeded)
+		_, err = gfs.Exists("/README.md")
+		assert.ErrorIs(t, err, context.DeadlineExceeded)
+		_, err = gfs.OpenReader("/README.md")
+		assert.ErrorIs(t, err, context.DeadlineExceeded)
+
+		// The timeouts released the load lock
+		stall.Store(false)
+		t.Cleanup(func() { stall.Store(true) })
+		exists, err := gfs.Exists("/README.md")
+		require.NoError(t, err)
+		assert.True(t, exists)
+		r, err := gfs.OpenReader("/README.md")
+		require.NoError(t, err)
+		require.NoError(t, r.Close())
+	})
+
+	// Value: protects=Stat and OpenReader of a file whose tree is loaded end after Options.Timeout when the
+	// size or content fetch stalls; fails_when=loadSizes or readBlob get f.ctx again instead of the method
+	// context; why_new=in Timeout the tree load stalls first, so the lookup times out before these fetches;
+	// seam=none; no_claim=the timeouts of the methods with a context argument
+	t.Run("TimeoutAfterLookup", func(t *testing.T) {
+		gfs := newTestFS(t, repoURL(httpServer), "main", &Options{Timeout: 50 * time.Millisecond})
+		// Load the trees, so that only the blob fetches stall
+		stall.Store(false)
+		exists, err := gfs.Exists("/README.md")
+		stall.Store(true)
+		require.NoError(t, err)
+		require.True(t, exists)
+
+		for name, method := range map[string]func() error{
+			"Stat":       func() error { _, err := gfs.Stat("/README.md"); return err },
+			"OpenReader": func() error { _, err := gfs.OpenReader("/README.md"); return err },
+		} {
+			done := make(chan error, 1)
+			go func() { done <- method() }()
+			select {
+			case err := <-done:
+				assert.ErrorIs(t, err, context.DeadlineExceeded, name)
+			case <-time.After(10 * time.Second):
+				t.Fatalf("%s of a file with a stalled fetch didn't end after the timeout", name)
+			}
+		}
+	})
+
+	t.Run("NoTimeout", func(t *testing.T) {
+		// Without a timeout only Close ends the wait
+		gfs := newTestFS(t, repoURL(httpServer), "main", &Options{Timeout: -1})
+		assert.Zero(t, gfs.timeout)
+		done := make(chan error, 1)
+		go func() {
+			_, err := gfs.Stat("/README.md")
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			t.Fatalf("Stat returned %v before Close", err)
+		case <-time.After(100 * time.Millisecond):
+		}
+		require.NoError(t, gfs.Close())
+		select {
+		case err := <-done:
+			assert.Error(t, err)
+		case <-time.After(10 * time.Second):
+			t.Fatal("Stat didn't return after Close")
+		}
+	})
+
+	gfs := newTestFS(t, repoURL(httpServer), "main", nil)
+	assert.Equal(t, DefaultTimeout, gfs.timeout)
+}
+
 func TestLimits(t *testing.T) {
 	ctx := t.Context()
 	server, httpServer := newTestServer(t)
@@ -593,6 +708,29 @@ func TestLimits(t *testing.T) {
 		assert.Equal(t, "small", string(data))
 		assert.Equal(t, 2, server.Requests()["raw"], "raw is still used")
 	})
+
+	for _, github := range []bool{false, true} {
+		t.Run(fmt.Sprintf("MaxObjectSizeMaxInt64/GitHub=%t", github), func(t *testing.T) {
+			// math.MaxInt64 as "unlimited" must not overflow the limits:
+			// MaxFetchSize fell back to its default, and the raw download
+			// of GitHub had the negative limit MaxObjectSize+1
+			opts := &Options{MaxObjectSize: math.MaxInt64}
+			if github {
+				server.GitHubDown = true // the size is unknown, raw downloads it
+				t.Cleanup(func() { server.GitHubDown = false })
+				opts = withGitHub(httpServer, opts)
+			}
+			gfs := newTestFS(t, repoURL(httpServer), "big", opts)
+			assert.Equal(t, int64(math.MaxInt64), gfs.maxFetchSize)
+			server.ResetRequests()
+			data, err := gfs.ReadAll(ctx, "/big.bin")
+			require.NoError(t, err)
+			assert.Equal(t, strings.Repeat("b", 2000), string(data))
+			if github {
+				assert.Equal(t, 1, server.Requests()["raw"], "read through raw")
+			}
+		})
+	}
 
 	// A cache smaller than the files still works, without caching
 	gfs := newTestFS(t, repoURL(httpServer), "main", &Options{CacheSize: 5})

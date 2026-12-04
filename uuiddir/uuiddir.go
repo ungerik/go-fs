@@ -24,7 +24,7 @@ import (
 	"path"
 	"strings"
 
-	fs "github.com/ungerik/go-fs"
+	fs "unger.software/go-fs"
 )
 
 // Split a UUID into 5 hex strings.

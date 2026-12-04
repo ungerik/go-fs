@@ -8,7 +8,7 @@ import (
 	"github.com/dropbox/dropbox-sdk-go-unofficial/v6/dropbox"
 	"github.com/dropbox/dropbox-sdk-go-unofficial/v6/dropbox/files"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 const (

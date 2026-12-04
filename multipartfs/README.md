@@ -1,11 +1,16 @@
 # Multipart Form File System
 
+> [!IMPORTANT]
+> **New import path: `unger.software/go-fs/multipartfs`** since v1.0.0.
+> Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/multipartfs`. The code stays in this GitHub repository;
+> replace the old path in your imports and `go.mod`.
+
 A read-only [go-fs](https://github.com/ungerik/go-fs) file system for the
 files of a parsed multipart HTTP form, so an uploaded file can be passed to
 any code that takes an `fs.File` or `fs.FileReader` — without first copying
 it somewhere.
 
-This package is part of the `github.com/ungerik/go-fs` module, no separate
+This package is part of the `unger.software/go-fs` module, no separate
 `go get` is needed.
 
 ## Usage
@@ -14,8 +19,8 @@ This package is part of the `github.com/ungerik/go-fs` module, no separate
 import (
     "net/http"
 
-    "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/multipartfs"
+    "unger.software/go-fs"
+    "unger.software/go-fs/multipartfs"
 )
 
 func handleUpload(response http.ResponseWriter, request *http.Request) {

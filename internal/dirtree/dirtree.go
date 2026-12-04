@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
 )
 
 // Node is a file or directory of a Tree.

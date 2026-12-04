@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 // TestMoveEmulation_WindowsInvalidLocalNames is the Windows part of

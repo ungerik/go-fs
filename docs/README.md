@@ -8,7 +8,7 @@ New here? Start with [Getting started](tutorial-getting-started.md).
 
 These documents are organised by what you are trying to do, following the
 [Diátaxis](https://diataxis.fr) framework. The complete API reference is on
-[pkg.go.dev](https://pkg.go.dev/github.com/ungerik/go-fs).
+[pkg.go.dev](https://pkg.go.dev/unger.software/go-fs).
 
 ## Tutorials — learning by building
 
@@ -38,7 +38,7 @@ You know the basics and want to get something done.
 ## Reference — the details
 
 Look things up. For the per-symbol API, use
-[pkg.go.dev](https://pkg.go.dev/github.com/ungerik/go-fs); these documents
+[pkg.go.dev](https://pkg.go.dev/unger.software/go-fs); these documents
 cover what spans several types.
 
 | Document                                           | Contents                                           |

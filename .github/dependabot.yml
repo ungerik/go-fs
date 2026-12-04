@@ -25,8 +25,8 @@ updates:
       # The placeholder is deliberate and must not be bumped to a release.
       # cmd/gofs requires the go-fs version of its own release,
       # set by gofs-require.sh in the release PR.
-      - dependency-name: github.com/ungerik/go-fs
-      - dependency-name: github.com/ungerik/go-fs/*
+      - dependency-name: unger.software/go-fs
+      - dependency-name: unger.software/go-fs/*
     groups:
       go-minor-and-patch:
         update-types: [minor, patch]

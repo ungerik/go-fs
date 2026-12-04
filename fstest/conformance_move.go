@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	fs "github.com/ungerik/go-fs"
+	fs "unger.software/go-fs"
 )
 
 // The checks of this file verify the overwrite semantics

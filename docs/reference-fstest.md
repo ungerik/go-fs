@@ -1,7 +1,7 @@
 # fstest
 
 ```go
-import "github.com/ungerik/go-fs/fstest"
+import "unger.software/go-fs/fstest"
 ```
 
 The conformance suite that every go-fs backend must pass, plus the mock file

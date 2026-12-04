@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs/fsimpl"
 )
 
 // TempDir returns the temp directory of the operating system.

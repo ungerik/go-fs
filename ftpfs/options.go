@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs/fsimpl"
 )
 
 const (

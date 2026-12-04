@@ -5,6 +5,80 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses Go's `vMAJOR.MINOR.PATCH` tag scheme.
 
+## [1.0.0] - 2026-12-03
+
+The first stable release of v1, which freezes the v1 API, under the new
+module path `unger.software/go-fs`. [docs/MIGRATION_v1.md](docs/MIGRATION_v1.md)
+covers the upgrade from v0.1.0, and the release candidates below list every
+change since. Compared with v1.0.0-rc.8: the module path, the fixes of gitfs
+found by the reviews of v1.0.0-rc.8, and two fixes deferred since
+v1.0.0-rc.5.
+
+### Added
+
+- gitfs `Options.Timeout` limits `Stat`, `Exists` and `OpenReader`, which
+  have no context argument, with all their requests: `DefaultTimeout`, 10
+  minutes, if zero, no limit if negative. A stalled server blocked them
+  until `Close` before, and `Stat` and `Exists` held the lock that loads
+  trees meanwhile.
+
+### Changed
+
+- The module path is `unger.software/go-fs`, the backends'
+  `unger.software/go-fs/<backend>` and the command line tool's
+  `unger.software/go-fs/cmd/gofs`. The code stays at
+  github.com/ungerik/go-fs; unger.software answers the go command's import
+  path lookup with that repository. Versions up to v1.0.0-rc.8 remain
+  `github.com/ungerik/go-fs`, and are not moved.
+- s3fs, azureblobfs and smbfs use newer versions of the AWS SDK, the Azure
+  Blob SDK and go-smb2.
+- smbfs reports a reparse point as a symbolic link only if its reparse tag
+  is the symbolic link tag, which go-smb2 now reads. Junctions and other
+  name surrogates of Windows servers, and reparse points whose tag the
+  server doesn't report, are irregular files (`os.ModeIrregular`) that are
+  neither links nor directories; WSL sockets, FIFOs and device files have
+  `os.ModeSocket`, `os.ModeNamedPipe` and `os.ModeDevice`.
+
+### Fixed
+
+- gitfs hides the names that git refuses to check out because Windows or
+  macOS would write them into `.git`: `.git` or `git~1` followed by dots,
+  spaces or an NTFS stream like `.git::$INDEX_ALLOCATION`, and `.git` with
+  code points that HFS+ ignores. Copying a hostile repository onto a local
+  disk could create a `.git` directory with hooks or a config before.
+- gitfs `Options.MaxObjectSize` set near `math.MaxInt64` as "unlimited" no
+  longer overflows: `MaxFetchSize` fell back to 1 GiB, the size limit of
+  the raw downloads of the GitHub shortcut turned negative, and a delta
+  claiming a result size near the limit skipped `MaxFetchSize` and panicked
+  when it was allocated.
+- gitfs listings build the `FileInfo` of each entry right before its
+  callback, instead of holding the full paths of all entries of a recursive
+  listing at once.
+- s3fs `ReadAll` reads an object with a `Content-Encoding` with a single
+  request and returns the data that `OpenReader` streams. Google Cloud
+  Storage sends the decompressed data of a gzip object to the SDK without a
+  `Content-Length` and ignores the range, so `ReadAll` of such an object of
+  `MultipartDownloadThreshold` bytes or more failed. A ranged download whose
+  size differs from the object returns an error instead of data padded with
+  zeros.
+- `fs.CopyRecursive` of a directory within a file system that is not local,
+  and `fs.Move` within one that also has no native `Move`, like s3fs, no
+  longer copy the directory into itself without end when the destination is
+  another case or Unicode normalization of its name, like a move of `café`
+  (NFC) onto `café` (NFD) or of `dir` to `DIR/sub` on a server that matches
+  names that way. `Move` took the destination for another directory to move
+  into, and the copy made its directories inside the source while listing
+  it. Both now refuse a destination below a path that may be the source with
+  an error wrapping `os.ErrInvalid`, if `Stat` reports a directory there
+  with the modification time and permissions of the source that lists the
+  same entries.
+
+### Upgrading
+
+- Replace `github.com/ungerik/go-fs` with `unger.software/go-fs` in every
+  import and `go.mod`, then `go get unger.software/go-fs@v1.0.0` and the
+  backends at the same version ([MIGRATION_v1.md](docs/MIGRATION_v1.md#the-module-path)).
+
 ## [1.0.0-rc.8] - 2026-11-14
 
 Eighth release candidate: `gitfs`, a read-only file system for a commit of

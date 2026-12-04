@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	fs "github.com/ungerik/go-fs"
+	fs "unger.software/go-fs"
 )
 
 // cacheMaxEntries is the maximum number of FileInfos in a fileInfoCache.

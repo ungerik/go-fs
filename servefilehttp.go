@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs/fsimpl"
 )
 
 // ServeFileHTTPHandler returns a http.Handler that serves the passed file via HTTP,

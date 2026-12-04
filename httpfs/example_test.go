@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 
-	"github.com/ungerik/go-fs"
-	_ "github.com/ungerik/go-fs/httpfs" // registers http:// and https://
+	"unger.software/go-fs"
+	_ "unger.software/go-fs/httpfs" // registers http:// and https://
 )
 
 // Example reads a URL through the File API. Importing httpfs registers

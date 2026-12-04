@@ -1,4 +1,4 @@
-// Package fstest provides testing helpers for github.com/ungerik/go-fs,
+// Package fstest provides testing helpers for unger.software/go-fs,
 // analogous to the standard library's testing/fstest package.
 //
 // RunConformance runs the conformance suite that every FileSystem

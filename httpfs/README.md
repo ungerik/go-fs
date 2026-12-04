@@ -1,10 +1,15 @@
 # HTTP File System
 
+> [!IMPORTANT]
+> **New import path: `unger.software/go-fs/httpfs`** since v1.0.0.
+> Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/httpfs`. The code stays in this GitHub repository;
+> replace the old path in your imports and `go.mod`.
+
 A read-only [go-fs](https://github.com/ungerik/go-fs) file system for HTTP
 URLs, so a remote file can be passed to any code that takes an `fs.File` or
 `fs.FileReader`.
 
-This package is part of the `github.com/ungerik/go-fs` module, no separate
+This package is part of the `unger.software/go-fs` module, no separate
 `go get` is needed.
 
 ## Usage
@@ -16,8 +21,8 @@ Importing the package registers the file systems for the `http://` and
 import (
     "context"
 
-    "github.com/ungerik/go-fs"
-    _ "github.com/ungerik/go-fs/httpfs" // registers http:// and https://
+    "unger.software/go-fs"
+    _ "unger.software/go-fs/httpfs" // registers http:// and https://
 )
 
 func main() {

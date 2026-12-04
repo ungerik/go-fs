@@ -1,5 +1,10 @@
 # S3 File System
 
+> [!IMPORTANT]
+> **New import path: `unger.software/go-fs/s3fs`** since v1.0.0.
+> Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/s3fs`. The code stays in this GitHub repository;
+> replace the old path in your imports and `go.mod`.
+
 Objects in Amazon S3 and S3-compatible stores as
 [go-fs](https://github.com/ungerik/go-fs) files: `s3://bucket/report.pdf` is
 read, written, listed, copied and moved like a local path.
@@ -13,7 +18,7 @@ service refuses to copy them on the server.
 Get the backend together with the go-fs core module, at the same version:
 
 ```bash
-go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/s3fs@v1.0.0-rc.8
+go get unger.software/go-fs unger.software/go-fs/s3fs
 ```
 
 ## Usage
@@ -25,8 +30,8 @@ import (
     "github.com/aws/aws-sdk-go-v2/config"
     "github.com/aws/aws-sdk-go-v2/service/s3"
 
-    "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/s3fs"
+    "unger.software/go-fs"
+    "unger.software/go-fs/s3fs"
 )
 
 func main() {
@@ -228,9 +233,13 @@ What else to know about the services:
   [transfer manager](https://pkg.go.dev/github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager).
   `ReadAll` downloads objects from `MultipartDownloadThreshold` on with
   concurrent range requests (all with the ETag of the object, so they read
-  one version), `WriteAll` uploads from `MultipartUploadThreshold` on in
-  parts. `OpenReader` streams the object body. `OpenWriter` streams the
-  written data into an upload: up to `MultipartUploadThreshold` it is
+  one version), except objects with a `Content-Encoding`: a service can send
+  other data than the stored object for them, like the decompressed data
+  that Google Cloud Storage sends of an object with `Content-Encoding: gzip`
+  while it ignores the range, so `ReadAll` reads them with one request and
+  returns the data that `OpenReader` streams. `WriteAll` uploads from
+  `MultipartUploadThreshold` on in parts. `OpenReader` streams the object
+  body. `OpenWriter` streams the written data into an upload: up to `MultipartUploadThreshold` it is
   buffered and uploaded on `Close`, beyond that it is uploaded in parts while
   it is written, so memory stays bounded. The object only appears or changes
   when `Close` completes the upload. The writers implement

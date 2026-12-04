@@ -17,10 +17,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fsimpl"
-	"github.com/ungerik/go-fs/fstest"
-	"github.com/ungerik/go-fs/internal/dockertest"
+	"unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
+	"unger.software/go-fs/fstest"
+	"unger.software/go-fs/internal/dockertest"
 )
 
 const (
@@ -497,7 +497,7 @@ func Test_isLinkOntoTarget(t *testing.T) {
 	file := &smb2.FileStat{FileName: "file.txt", EndOfFile: 7, FileAttributes: 0x20, CreationTime: created, LastWriteTime: created, ChangeTime: created}
 	// The same size and write time, but created later
 	other := &smb2.FileStat{FileName: "other.txt", EndOfFile: 7, FileAttributes: 0x20, CreationTime: created.Add(100), LastWriteTime: created, ChangeTime: created}
-	link := &smb2.FileStat{FileName: "link", FileAttributes: 0x400, CreationTime: created, LastWriteTime: created, ChangeTime: created}
+	link := &smb2.FileStat{FileName: "link", FileAttributes: 0x400, ReparsePointTag: smb2.IOReparseTagSymlink, CreationTime: created, LastWriteTime: created, ChangeTime: created}
 
 	for _, tc := range []struct {
 		name     string

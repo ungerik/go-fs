@@ -1,10 +1,10 @@
-module github.com/ungerik/go-fs/dropboxfs
+module unger.software/go-fs/dropboxfs
 
 go 1.26.0
 
-replace github.com/ungerik/go-fs => ..
+replace unger.software/go-fs => ..
 
-require github.com/ungerik/go-fs v0.0.0-00010101000000-000000000000 // replaced
+require unger.software/go-fs v0.0.0-00010101000000-000000000000 // replaced
 
 require (
 	github.com/dropbox/dropbox-sdk-go-unofficial/v6 v6.6.4

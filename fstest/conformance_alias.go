@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	fs "github.com/ungerik/go-fs"
+	fs "unger.software/go-fs"
 )
 
 // The checks of this file verify that copying and moving never lose data

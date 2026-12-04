@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sys/unix"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 func init() {

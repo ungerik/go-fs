@@ -68,10 +68,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fsimpl"
-	"github.com/ungerik/go-fs/internal/dirtree"
-	"github.com/ungerik/go-fs/internal/zipname"
+	"unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
+	"unger.software/go-fs/internal/dirtree"
+	"unger.software/go-fs/internal/zipname"
 )
 
 const (

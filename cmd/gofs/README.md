@@ -1,5 +1,10 @@
 # gofs
 
+> [!IMPORTANT]
+> **New import path: `unger.software/go-fs/cmd/gofs`** since v1.0.0.
+> Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/cmd/gofs`. The code stays in this GitHub repository;
+> replace the old path in your imports and `go.mod`.
+
 `ls`, `cp`, `mv`, `rm` and `cat` for S3, Azure Blob Storage, Dropbox, SFTP,
 FTP, SMB, WebDAV, HTTP and local files, with one command copying between
 any two of them:
@@ -34,7 +39,7 @@ with `go install` have no quarantine attribute.
 Or build it with Go 1.26 or newer:
 
 ```bash
-go install github.com/ungerik/go-fs/cmd/gofs@latest
+go install unger.software/go-fs/cmd/gofs@latest
 ```
 
 A release of `gofs` is built with the go-fs modules of the same release,

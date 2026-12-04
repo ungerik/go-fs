@@ -23,7 +23,7 @@ package myfs
 import (
     "testing"
 
-    "github.com/ungerik/go-fs/fstest"
+    "unger.software/go-fs/fstest"
 )
 
 func TestConformance(t *testing.T) {
@@ -165,7 +165,7 @@ fails the run when Docker is there but the server can't start (on Windows,
 where Docker usually can't run the Linux images, it only logs), and
 `ContainerName` adds a random suffix to a container name. It is internal
 because it encodes the test policy of this repository; Go doesn't let packages
-outside of `github.com/ungerik/go-fs/...` import it. The shape for your own
+outside of `unger.software/go-fs/...` import it. The shape for your own
 backend:
 
 ```go

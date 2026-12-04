@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/webdavfs"
+	"unger.software/go-fs"
+	"unger.software/go-fs/webdavfs"
 )
 
 // ExampleNew connects to a WebDAV share and registers it,

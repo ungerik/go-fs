@@ -7,7 +7,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs/fsimpl"
 )
 
 var (

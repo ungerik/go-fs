@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	fs "github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/s3fs"
+	fs "unger.software/go-fs"
+	"unger.software/go-fs/s3fs"
 )
 
 // TestClosedFileSystem verifies that after Close every S3 method returns

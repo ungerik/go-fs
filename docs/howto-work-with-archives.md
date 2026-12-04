@@ -15,15 +15,15 @@ mistake:
 
 ## Prerequisites
 
-- `github.com/ungerik/go-fs` in your `go.mod`
+- `unger.software/go-fs` in your `go.mod`
 - `zipfs` and `tarfs` are packages of the **root module**, so no extra `go get`
 
 ## Read a ZIP archive
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/zipfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/zipfs"
 )
 
 zipFS, err := zipfs.NewReader(fs.File("archive.zip"), "") // "" = random id
@@ -115,8 +115,8 @@ a `.gz` or `.tgz` suffix means gzip, anything else is an uncompressed tar.
 
 ```go
 import (
-    fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/tarfs"
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/tarfs"
 )
 
 tarFS, err := tarfs.NewReader(fs.File("backup.tar.gz"), "")

@@ -28,16 +28,16 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 	"golang.org/x/oauth2"
 
-	fs "github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/azureblobfs"
-	"github.com/ungerik/go-fs/dropboxfs"
-	"github.com/ungerik/go-fs/fsimpl"
-	"github.com/ungerik/go-fs/ftpfs"
-	_ "github.com/ungerik/go-fs/httpfs" // registers the http:// and https:// file systems
-	"github.com/ungerik/go-fs/s3fs"
-	"github.com/ungerik/go-fs/sftpfs"
-	"github.com/ungerik/go-fs/smbfs"
-	"github.com/ungerik/go-fs/webdavfs"
+	fs "unger.software/go-fs"
+	"unger.software/go-fs/azureblobfs"
+	"unger.software/go-fs/dropboxfs"
+	"unger.software/go-fs/fsimpl"
+	"unger.software/go-fs/ftpfs"
+	_ "unger.software/go-fs/httpfs" // registers the http:// and https:// file systems
+	"unger.software/go-fs/s3fs"
+	"unger.software/go-fs/sftpfs"
+	"unger.software/go-fs/smbfs"
+	"unger.software/go-fs/webdavfs"
 )
 
 // azureBlobHostSuffix follows the account name in the host

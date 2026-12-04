@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ungerik/go-fs/fsimpl"
+	"unger.software/go-fs/fsimpl"
 )
 
 // OverlayFileSystemPrefix is the URI prefix of OverlayFileSystem, followed by the id.

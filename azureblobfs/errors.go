@@ -8,7 +8,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 // ErrSnapshotsPresent is wrapped by the error of Remove, RemoveAll and

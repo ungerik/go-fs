@@ -3,6 +3,7 @@ package pack
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -10,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ungerik/go-fs/gitfs/internal/object"
+	"unger.software/go-fs/gitfs/internal/object"
 )
 
 // deltaSize encodes a size of a delta header.
@@ -250,6 +251,21 @@ func TestReadErrors(t *testing.T) {
 		require.ErrorIs(t, err, ErrTooLarge)
 		_, err = Read(bytes.NewReader(valid(objects...)), format, Limits{MaxObjectSize: 1000, MaxTotalSize: 10 * ObjectOverhead})
 		require.NoError(t, err)
+	})
+
+	t.Run("DeltaResultSizeNearMaxInt64", func(t *testing.T) {
+		// A MaxObjectSize of math.MaxInt64 as "unlimited" must not let a
+		// result size near it plus ObjectOverhead overflow the reservation
+		// and skip MaxTotalSize before ApplyDelta allocates the result.
+		// Object headers can't declare sizes above 2^60, deltas can.
+		var buf bytes.Buffer
+		pw := NewWriter(&buf, format, 2)
+		require.NoError(t, pw.Object(object.TypeBlob, nil, []byte("Hello, World!")))
+		require.NoError(t, pw.Object(object.TypeOfsDelta, EncodeOffsetDistance(pw.Offset()-12), delta(13, math.MaxInt64-10, [2]int{0, 13})))
+		require.NoError(t, pw.Close())
+		_, err := Read(&buf, format, Limits{MaxObjectSize: math.MaxInt64, MaxTotalSize: 1 << 20})
+		require.ErrorIs(t, err, ErrTooLarge)
+		assert.Contains(t, err.Error(), "total size limit")
 	})
 
 	t.Run("DeltaResultsCountTowardsTotalSize", func(t *testing.T) {

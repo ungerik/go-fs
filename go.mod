@@ -1,4 +1,4 @@
-module github.com/ungerik/go-fs
+module unger.software/go-fs
 
 go 1.26.0
 

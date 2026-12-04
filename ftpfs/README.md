@@ -1,5 +1,10 @@
 # FTP File System
 
+> [!IMPORTANT]
+> **New import path: `unger.software/go-fs/ftpfs`** since v1.0.0.
+> Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/ftpfs`. The code stays in this GitHub repository;
+> replace the old path in your imports and `go.mod`.
+
 A [go-fs](https://github.com/ungerik/go-fs) file system for FTP and FTPS
 servers, built on [github.com/jlaffaye/ftp](https://github.com/jlaffaye/ftp).
 
@@ -8,7 +13,7 @@ servers, built on [github.com/jlaffaye/ftp](https://github.com/jlaffaye/ftp).
 Get the backend together with the go-fs core module, at the same version:
 
 ```bash
-go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/ftpfs@v1.0.0-rc.8
+go get unger.software/go-fs unger.software/go-fs/ftpfs
 ```
 
 ## Usage
@@ -17,8 +22,8 @@ go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/ftpfs@v1.0.
 import (
     "context"
 
-    "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/ftpfs"
+    "unger.software/go-fs"
+    "unger.software/go-fs/ftpfs"
 )
 
 func main() {

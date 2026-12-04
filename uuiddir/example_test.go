@@ -3,8 +3,8 @@ package uuiddir_test
 import (
 	"fmt"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/uuiddir"
+	"unger.software/go-fs"
+	"unger.software/go-fs/uuiddir"
 )
 
 // Example stores a file under the nested directory path of a UUID,

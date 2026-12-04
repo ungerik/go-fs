@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	fs "github.com/ungerik/go-fs"
+	fs "unger.software/go-fs"
 )
 
 // TestRunConformance_Reference runs the whole suite against the

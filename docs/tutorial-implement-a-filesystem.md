@@ -20,7 +20,7 @@ The point of the exercise: `FileSystem` and `WriteFileSystem` have 15 methods,
 ```bash
 mkdir dirfs && cd dirfs
 go mod init example.com/dirfs
-go get github.com/ungerik/go-fs
+go get unger.software/go-fs
 ```
 
 Create `dirfs.go` with the type and the compile-time checks that state what it
@@ -42,8 +42,8 @@ import (
 	"strings"
 	"sync/atomic"
 
-	fs "github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fsimpl"
+	fs "unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
 )
 
 // Prefix of the URIs of dirfs file systems, followed by the id.
@@ -325,7 +325,7 @@ package dirfs
 import (
 	"testing"
 
-	"github.com/ungerik/go-fs/fstest"
+	"unger.software/go-fs/fstest"
 )
 
 func TestConformance(t *testing.T) {

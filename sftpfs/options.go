@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 // Defaults for the Options fields that are zero.

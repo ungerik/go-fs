@@ -11,10 +11,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
-// The online tests read github.com/ungerik/go-fs itself at release tags,
+// The online tests read the go-fs repository itself at release tags,
 // whose content never changes. They need public internet access and run
 // only with GOFS_ONLINE_TESTS=1. GITHUB_TOKEN is used if set, it raises
 // the rate limit of the GitHub REST API.

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/ungerik/go-fs/gitfs/internal/object"
-	"github.com/ungerik/go-fs/gitfs/internal/pack"
-	"github.com/ungerik/go-fs/gitfs/internal/protocol"
+	"unger.software/go-fs/gitfs/internal/object"
+	"unger.software/go-fs/gitfs/internal/pack"
+	"unger.software/go-fs/gitfs/internal/protocol"
 )
 
 var (

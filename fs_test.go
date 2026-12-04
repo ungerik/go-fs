@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 func TestMove_CrossFileSystemKeepsSourceWhenUploadFails(t *testing.T) {
@@ -399,6 +399,34 @@ func TestMove_CaseOnlyRenameOfDirectory(t *testing.T) {
 	require.NoError(t, fs.Move(t.Context(), dir.Join("Dir"), dir.Join("OTHER")))
 	requireNames(t, dir, "other")
 	requireContent(t, dir.Join("other", "Dir", "a.txt"), "a")
+}
+
+// TestMove_UnicodeNormalizationRename checks that on a file system of macOS,
+// which matches names by Unicode normalization, Move of a directory or
+// a file to another normalization of its name renames it like another case
+// of the name, see TestMove_CaseOnlyRenameOfDirectory, instead of moving
+// a directory into itself, and that CopyRecursive refuses to copy
+// a directory below another normalization of its name with an error
+// wrapping os.ErrInvalid. A move into itself on a file system that is not
+// local is checked by TestMoveEmulation_DirectoryAlias.
+func TestMove_UnicodeNormalizationRename(t *testing.T) {
+	const nfc, nfd = "café", "café"
+	dir := normalizationInsensitiveTempDir(t)
+	writeFiles(t, dir, map[string]string{nfc + "/" + nfcName: "precious"})
+
+	err := returnsInTime(t, func(ctx context.Context) error { return fs.Move(ctx, dir.Join(nfc), dir.Join(nfd)) })
+	require.NoError(t, err, "directory")
+	requireNames(t, dir, nfd)
+	err = returnsInTime(t, func(ctx context.Context) error {
+		return fs.Move(ctx, dir.Join(nfd, nfcName), dir.Join(nfd, nfdName))
+	})
+	require.NoError(t, err, "file")
+	requireNames(t, dir.Join(nfd), nfdName)
+	requireContent(t, dir.Join(nfd, nfdName), "precious")
+
+	err = returnsInTime(t, func(ctx context.Context) error { return fs.CopyRecursive(ctx, dir.Join(nfd), dir.Join(nfc, "copy")) })
+	require.ErrorIs(t, err, os.ErrInvalid, "CopyRecursive below another normalization")
+	requireNames(t, dir.Join(nfd), nfdName)
 }
 
 func TestRemoveFiles(t *testing.T) {

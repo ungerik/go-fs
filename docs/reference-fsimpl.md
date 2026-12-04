@@ -1,7 +1,7 @@
 # fsimpl
 
 ```go
-import "github.com/ungerik/go-fs/fsimpl"
+import "unger.software/go-fs/fsimpl"
 ```
 
 Helpers for writing a `fs.FileSystem`. Consumers of go-fs never need this
