@@ -19,14 +19,16 @@ bounds the fan-out per level:
 | Level | Hex digits | Max entries |
 | ----- | ---------- | ----------- |
 | 1     | 2          | 256         |
-| 2     | 3          | 4096        |
-| 3     | 3          | 4096        |
-| 4     | 8          | —           |
-| 5     | 16         | —           |
+| 2     | 3          | 4,096       |
+| 3     | 3          | 4,096       |
+| 4     | 8          | 2³² (typically 1) |
+| 5     | 16         | 2⁶⁴ (typically 1) |
 
-No directory grows without limit no matter how many UUIDs are stored. The
-layout is deterministic, so a UUID maps to exactly one path and the path parses
-back into the UUID.
+Levels 1–3 partition the UUID space into 256 × 4,096 × 4,096 = 2³² (≈ 4.3
+billion) buckets, so levels 4 and 5 typically hold a single entry and no
+directory grows without limit no matter how many UUIDs are stored. The layout
+is deterministic, so a UUID maps to exactly one path and the path parses back
+into the UUID.
 
 ```
 f0498fad-437c-4954-ad82-8ec2cc202628
@@ -99,9 +101,10 @@ file := uuiddir.Join(baseDir, id, "document.pdf")
 func Parse(uuidDir fs.File) (uuid [16]byte, err error)
 ```
 
-Reads the UUID back out of a directory path. It uses the **last 36 characters**
-of the path, so it works on any path that ends with a UUID directory regardless
-of what `baseDir` was. A path shorter than 36 characters is an error.
+Reads the UUID back out of a directory path. It normalizes path separators to
+`/`, ignores a trailing slash, and parses the **last 36 characters**, so it
+works on any path that ends with a UUID directory regardless of what `baseDir`
+or separator was used. A path shorter than 36 characters is an error.
 
 ## File system functions
 
@@ -147,10 +150,10 @@ with empty skeleton directories over time.
 func RemoveDir(ctx context.Context, baseDir, uuidSubDir fs.File) error
 ```
 
-The same, for a directory you already have. It returns an error if `uuidSubDir`
-is not actually below `baseDir` or is on a different file system, so a wrong
-argument cannot delete outside the tree. Passing `baseDir` itself is a no-op
-returning nil.
+The same, for a directory you already have. Passing a directory with the same
+path as `baseDir` (such as `baseDir` itself) is a no-op returning `nil`.
+Otherwise it returns an error if `uuidSubDir` is on a different file system or
+is not below `baseDir`, so a wrong argument cannot delete outside the tree.
 
 ## Worked example
 

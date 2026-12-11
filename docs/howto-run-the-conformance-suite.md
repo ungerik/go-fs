@@ -1,8 +1,8 @@
 # How to run the conformance suite
 
-Verify that a `fs.FileSystem` implementation honours the whole go-fs contract:
+Verify that a `fs.FileSystem` implementation honors the whole go-fs contract:
 metadata, paths, reading, listing, writing, every optional interface, the
-overwrite semantics of moving and copying, and the error behaviour.
+overwrite semantics of moving and copying, and the error behavior.
 
 Run this against a backend you wrote. To test *code that uses* go-fs, see
 [Test with MemFileSystem](howto-test-with-memfilesystem.md).
@@ -42,9 +42,9 @@ func TestConformance(t *testing.T) {
 
 `TestDir` is required. `Name` and `Prefix` are checked only if you set them.
 
-The suite registers your file system for the duration of the test and
-unregisters it afterwards, because the high level `File` API resolves backends
-through the global registry.
+The suite registers your file system for the duration of the test (if it is not
+already registered) and unregisters it afterwards, because the high-level `File`
+API resolves backends through the global registry.
 
 ### 2. Prepare the test directory
 
@@ -151,7 +151,7 @@ fstest.RunConformance(t, myFS, fstest.Config{
 
 The names are relative to the test that called `RunConformance`, and skipping
 a group like `"Close"` skips everything below it. Skipped checks show up as
-`SKIP` in `go test -v` with the reason.
+`SKIP` in `go test -v` (`skipped by Config.Skip("...")`).
 
 ## Gate tests that need Docker or credentials
 
@@ -170,8 +170,11 @@ backend:
 
 ```go
 func TestMain(m *testing.M) {
-    // docker info fails when the CLI is missing or its daemon is not running
-    if exec.Command("docker", "info").Run() != nil {
+    // docker info fails when the CLI is missing, the daemon is stopped, or it hangs
+    ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+    err := exec.CommandContext(ctx, "docker", "info").Run()
+    cancel()
+    if err != nil {
         log.Print("Docker not available, skipping Docker-based tests")
         os.Exit(m.Run())
     }
@@ -226,8 +229,10 @@ Run the whole workspace the way CI does:
 ./test-workspace.sh
 ```
 
-That vets, race-tests, `staticcheck`s and `gosec`s every module in `go.work`,
-which is what the repository's own backends have to pass.
+That cross-compiles the root module across target platforms and runs
+`go mod tidy -diff`, standalone `GOWORK=off` builds, `go vet`, `-race` tests,
+`staticcheck`, `gosec`, and `govulncheck` for every module in `go.work`, which
+is what the repository's own backends have to pass.
 
 For one module:
 

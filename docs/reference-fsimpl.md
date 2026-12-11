@@ -4,9 +4,9 @@
 import "unger.software/go-fs/fsimpl"
 ```
 
-Helpers for writing a `fs.FileSystem`. Consumers of go-fs never need this
+Helpers for writing an `fs.FileSystem`. Consumers of go-fs never need this
 package; backend implementers use it so they do not re-derive path handling,
-buffering and seeking for every backend.
+buffering, and seeking for every backend.
 
 Everything here is used by the backends that ship with go-fs, so the helpers
 are the same code paths the conformance suite already exercises.
@@ -18,39 +18,39 @@ URI prefix and a separator.
 
 ```go
 type PathHelper struct {
-    URIPrefix   string              // "s3://bucket", "file://"
-    AltPrefixes []string            // extra prefixes stripped like URIPrefix
-    PathSep     string              // "/" if empty
-    Rooted      bool                // paths are absolute (start with separator or volume)
+    URIPrefix   string                // "s3://bucket", "file://"
+    AltPrefixes []string              // extra prefixes stripped like URIPrefix
+    PathSep     string                // "/" if empty
+    Rooted      bool                  // paths are absolute (start with separator or volume)
     VolumeLen   func(path string) int // nil for file systems without volumes
 }
 ```
 
-The zero value is not usable — at minimum set `URIPrefix`.
+The zero value is not usable—at minimum set `URIPrefix`.
 
 `Rooted` is the one field worth thinking about. A rooted file system has
-absolute paths starting with the separator; a non-rooted one has paths
-that start with a host name.
+absolute paths starting with the separator; a non-rooted one has paths that
+start with a host name.
 
 A path is the output of `CleanPath`: cleaned, with the separator of the file
-system and without the prefix. Percent-encoded characters are not decoded by `PathHelper`,
-that is the job of `fs.ParseRawURI`. The URI of a path is the prefix followed
-by the path escaped with `EscapeURIPath`, so a file named `a%20b` keeps its
-name: its URI ends with `a%2520b`.
+system and without the prefix. Percent-encoded characters are not decoded by
+`PathHelper`—that is the job of `fs.ParseRawURI`. The URI of a path is the
+prefix followed by the path escaped with `EscapeURIPath`, so a file named
+`a%20b` keeps its name and its URI ends with `a%2520b`.
 
 Methods it provides:
 
-| Method                                             | Returns                                        |
-| -------------------------------------------------- | ---------------------------------------------- |
-| `Prefix()`                                         | `URIPrefix`                                    |
-| `PrefixAliases()`                                  | `AltPrefixes`                                  |
-| `Separator()`                                      | `PathSep`, or `"/"` if empty                   |
-| `CleanPath(uriParts ...string) string`             | The joined, cleaned, prefix-stripped path      |
-| `TrimPrefix(uri string) string`                    | `uri` without the longest matching `URIPrefix` or `AltPrefixes` |
-| `URI(cleanPath string) string`                     | `URIPrefix` + `EscapeURIPath(cleanPath)`       |
-| `JoinCleanURI(uriParts ...string) string`          | `URI(CleanPath(uriParts...))`                  |
-| `SplitDirAndName(filePath string) (dir, name string)` | Parent dir and name, prefix and volume aware |
-| `SplitPath(filePath string) []string`              | Path elements without prefix and volume        |
+| Method                                                   | Returns                                                        |
+| -------------------------------------------------------- | -------------------------------------------------------------- |
+| `Prefix() string`                                        | `URIPrefix`                                                    |
+| `PrefixAliases() []string`                               | `AltPrefixes`                                                  |
+| `Separator() string`                                     | `PathSep`, or `"/"` if empty                                   |
+| `CleanPath(uriParts ...string) string`                   | The joined, cleaned, prefix-stripped path                      |
+| `TrimPrefix(uri string) string`                          | `uri` without the longest matching `URIPrefix` or `AltPrefixes` |
+| `URI(cleanPath string) string`                           | `URIPrefix` + `EscapeURIPath(cleanPath)`                       |
+| `JoinCleanURI(uriParts ...string) string`                | `URI(CleanPath(uriParts...))`                                  |
+| `SplitDirAndName(filePath string) (dir, name string)`    | Parent dir and name, prefix- and volume-aware                  |
+| `SplitPath(filePath string) []string`                    | Path elements without prefix and volume                        |
 
 `URI` does not double the separator when `URIPrefix` ends with one after a
 host, like `mem://id/`. A prefix that is only a scheme is followed by the whole
@@ -61,7 +61,7 @@ prefix. The parent of a name directly below a volume root is the volume root:
 `C:\a` splits into `C:\` and `a`, and `C:\` itself has an empty name.
 
 Embedding it satisfies the path half of `fs.FileSystem` and, because
-`PrefixAliases` is always there, `fs.PrefixAliasFileSystem` too; it returns
+`PrefixAliases` is always present, `fs.PrefixAliasFileSystem` too; it returns
 nil when `AltPrefixes` is empty, which the package treats as no aliases:
 
 ```go
@@ -76,11 +76,11 @@ func newMyFS() *myFS {
 ```
 
 Embed it in an unexported type, or keep it in an unexported field and forward
-the methods, like the file systems of go-fs do. Embedded in an exported type
-its fields become mutable API of that type. Methods added to `PathHelper`
-never complete an optional interface of package `fs` that changes behaviour,
-so embedding it can't make a file system implement `fs.HiddenFileSystem` or
-`fs.AbsPathFileSystem` by accident.
+the methods, as the built-in go-fs file systems do. Embedded in an exported
+type, its fields become mutable API of that type. Methods added to `PathHelper`
+never complete an optional interface of package `fs` that changes behavior, so
+embedding it can't accidentally make a file system implement
+`fs.HiddenFileSystem` or `fs.AbsPathFileSystem`.
 
 File systems whose paths are URLs in escaped form, where `?` starts a query
 that must not be cleaned, don't fit `PathHelper`. They implement
@@ -102,7 +102,7 @@ type RangeReader struct {
 `count` is not negative. The returned body **must be positioned at `offset`**
 even if the server ignored the requested range.
 
-Behaviour:
+Behavior:
 
 - Sequential reads stream the body opened for the current position and never
   read beyond `Size`.
@@ -170,20 +170,20 @@ func NewWriteOnCloseFileBuffer(data []byte, write func(data []byte) error) *File
 ```
 
 `ReadOnlyFileBuffer` covers `io/fs.File`, `io.Reader`, `io.ReaderAt`,
-`io.Seeker` and `io.Closer`, plus `Bytes`, `Size` and `Stat`. `FileBuffer`
-embeds it and adds `Write`, `WriteAt`, `Truncate` and `Abort`, so it satisfies
+`io.Seeker`, and `io.Closer`, plus `Bytes`, `Size`, and `Stat`. `FileBuffer`
+embeds it and adds `Write`, `WriteAt`, `Truncate`, and `Abort`, so it satisfies
 `fs.ReadWriteSeekCloser` and `fs.WriteAborter`.
 
-After `Close` (or `Abort`) every method except `Stat`, `Bytes` and `Size`
-returns `os.ErrClosed`, like an `*os.File`, so data written after `Close` is
-an error instead of being dropped silently. `Close` and `Abort` after `Close`
-or `Abort` are no-ops that return nil.
+After `Close` (or `Abort`), every method except `Stat`, `Bytes`, and `Size`
+returns `os.ErrClosed`, like an `*os.File`, so data written after `Close` is an
+error instead of being dropped silently. `Close` and `Abort` after `Close` or
+`Abort` are no-ops that return nil.
 
 `NewWriteOnCloseFileBuffer` is the one that matters for backends: it hands the
 complete buffer to your `write` callback on `Close`. `Abort` discards the
-buffer without calling `write`, so the package can cancel an upload that
-failed midway instead of committing the partial data. That is exactly how the
-package emulates `OpenAppendWriter` for backends without a native append.
+buffer without calling `write`, so the package can cancel an upload that failed
+midway instead of committing partial data. That is exactly how the package
+emulates `OpenAppendWriter` for backends without a native append.
 
 ```go
 // An append writer for a backend that can only write whole files
@@ -213,41 +213,56 @@ func NewReadWriteAllSeekCloser(
 ) *ReadWriteAllSeekCloser
 ```
 
-It lazily reads the whole file on the first read or write, keeps every
-operation in memory in a `FileBuffer`, and writes the complete content back on
-`Close`. The `close` callback is optional and releases the underlying handle;
-it runs on `Close` and on `Abort`, at most once. `Abort` discards the
-modifications without writing them back, implementing `fs.WriteAborter`. After
-`Close` or `Abort` every other method returns `os.ErrClosed`; `Close` and
-`Abort` return nil.
+It lazily reads the whole file on the first read or write and keeps every
+operation in memory in a `FileBuffer`. `Close` calls `writeAll` **only if at
+least one write occurred** (`Write` or `WriteAt`); reading and closing without
+writing skips `writeAll`. The `close` callback is optional and releases the
+underlying handle—when non-nil, it always runs on `Close` and on `Abort`, at
+most once, even when nothing was modified. `Abort` discards modifications
+without writing them back, implementing `fs.WriteAborter`. After `Close` or
+`Abort`, every other method returns `os.ErrClosed`; repeated `Close` or `Abort`
+calls return nil.
 
 This is the fallback the package uses for `File.OpenReadWriter` when a backend
 does not implement `fs.ReadWriterFileSystem`.
 
-## Path functions
+## Path and utility functions
 
-Standalone helpers, useful when embedding `PathHelper` does not fit.
+Standalone helpers for when embedding `PathHelper` does not fit.
 
-| Function                                           | Behaviour                                          |
-| -------------------------------------------------- | -------------------------------------------------- |
-| `Ext(filePath, separator string) string`           | Extension including the dot. Unlike `path.Ext` the separator is a parameter; an **empty** separator searches the whole path, so points in directory elements count too. |
-| `TrimExt(filePath, separator string) string`       | `filePath` without the extension.                  |
-| `SplitDirAndName(filePath string, volumeLen int, separator string) (dir, name string)` | Handles a trailing separator correctly, unlike `path.Split`. Returns `"."` as dir when there is no separator before the name, and an empty name at the root of the file system or of a volume. The first `volumeLen` bytes are the volume: `C:\a` splits into `C:\` and `a`. |
-| `SplitPath(filePath, separator string) []string`   | Elements after trimming leading and trailing separators. `nil` if nothing is left. |
-| `EscapeURIPath(filePath string) string`            | `filePath` for the path part of a URI: every `%` becomes `%25`, nothing else changes. |
-| `UnescapeURIPath(uriPath string) string`           | Decodes the percent-encoded characters of a URI path, the inverse of `EscapeURIPath`. An invalid escape like `50% off` returns the input unchanged. |
-| `MatchAnyPattern(name string, patterns []string) (bool, error)` | `true` if `name` matches any pattern via `path.Match`, and `true` when `patterns` is empty. |
-| `RandomString() string`                            | 120 random bits as a 20 character URL-safe base64 string, never starting with `-` or `_` so it can't be mistaken for a command line option. |
-| `CheckNoBackslash(fsName, filePath, reason string) error` | An error wrapping `os.ErrInvalid` if `filePath` contains a backslash, `nil` otherwise. The path check of remote file systems with the separator `/` whose servers can split names at a backslash, like servers on Windows, so that a name like `..\x` can't leave its directory. The message names the file system with `fsName` after the text of `os.ErrInvalid` and ends with `reason`. `ftpfs`, `sftpfs`, `webdavfs` and `smbfs` use it. |
-| `ValidateNoNUL(subject, s string) error`           | An error wrapping `os.ErrInvalid` if `s`, a path or a name, contains a NUL character, `nil` otherwise. No file system stores a NUL in names, and C APIs and some protocols end a path at it, so it would address another file. The message begins with `subject`, which says what `s` is, like `"sftpfs path"` or `"dropboxfs name"`, after the text of `os.ErrInvalid`, and quotes at most 200 characters of `s`. `sftpfs`, `webdavfs`, `dropboxfs` and `tarfs` use it. |
+| Function                                                                               | Behavior |
+| -------------------------------------------------------------------------------------- | -------- |
+| `Ext(filePath, separator string) string`                                               | Extension including the dot. Unlike `path.Ext`, `separator` is a parameter; an **empty** separator searches the whole path, so dots in directory elements count too. |
+| `TrimExt(filePath, separator string) string`                                           | `filePath` without the extension. For a dotfile like `"dir/.bashrc"`, `Ext` is `".bashrc"`, so `TrimExt("dir/.bashrc", "/") == "dir/"`. |
+| `SplitDirAndName(filePath string, volumeLen int, separator string) (dir, name string)` | Handles trailing separators correctly, unlike `path.Split`. Returns `"."` as `dir` when there is no separator before the name, and an empty `name` at a root or volume root. The first `volumeLen` bytes are the volume (`C:\a` → `C:\`, `a`). |
+| `SplitPath(filePath, separator string) []string`                                       | Elements after trimming leading and trailing separators. `nil` if nothing is left. |
+| `EscapeURIPath(filePath string) string`                                                | Escapes `filePath` for a URI path: every `%` becomes `%25`, nothing else changes. |
+| `UnescapeURIPath(uriPath string) string`                                               | Decodes percent-encoded characters of a URI path (inverse of `EscapeURIPath`). Invalid escapes like `50% off` return the input unchanged. |
+| `MatchAnyPattern(name string, patterns []string) (bool, error)`                        | `true` if `name` matches any pattern via `path.Match`, or if `patterns` is empty. |
+| `RandomString() string`                                                                | 120 random bits as a 20-character URL-safe base64 string, never starting with `-` or `_` so it can't be mistaken for a CLI flag. |
+| `CheckNoBackslash(fsName, filePath, reason string) error`                              | Returns an error wrapping `os.ErrInvalid` if `filePath` contains `\`, or `nil`. |
+| `ValidateNoNUL(subject, s string) error`                                               | Returns an error wrapping `os.ErrInvalid` if `s` contains a NUL byte (`\x00`), or `nil`. |
 
-`Ext` is worth a second look because the empty-separator case is the surprise:
+`Ext` is worth a second look because the empty-separator case is surprising:
 
 ```go
 fsimpl.Ext("image.png", "/")       // ".png"
 fsimpl.Ext("image.png/file", "/")  // ""            like path.Ext: last element has no dot
 fsimpl.Ext("image.png/file", "")   // ".png/file"   empty separator searches the whole path
 ```
+
+Notes on the validation helpers:
+
+- **`CheckNoBackslash`** guards remote `/`-separated backends whose servers
+  (such as Windows servers) may split paths on `\`, preventing names like
+  `..\x` from escaping their directory. Its error message names the backend via
+  `fsName` after `os.ErrInvalid` and ends with `reason`. Used by `ftpfs`,
+  `sftpfs`, `webdavfs`, and `smbfs`.
+- **`ValidateNoNUL`** rejects NUL bytes in paths or entry names (which no file
+  system stores and which truncate C API or protocol strings). Its message
+  starts with `subject` (such as `"sftpfs path"` or `"dropboxfs name"`) after
+  `os.ErrInvalid` and quotes at most 200 characters of `s`. Used by `sftpfs`,
+  `webdavfs`, `dropboxfs`, and `tarfs`.
 
 ## Password redaction
 
@@ -257,44 +272,50 @@ func RedactAddress(address string) string
 func RedactAddressWithoutScheme(address string) string
 ```
 
-They return their argument for error messages and logs with the password of
-the user info replaced by `xxxxx`, also if `url.Parse` rejects it. The `fs`
-package, `gitfs`, `httpfs`, `s3fs`, `sftpfs`, `ftpfs`, `smbfs` and `webdavfs` use them,
-so every package redacts the same way.
+These return their argument for error messages and logs with the password in
+the user info replaced by `xxxxx`, even when `url.Parse` rejects the input. The
+`fs` package, `gitfs`, `httpfs`, `s3fs`, `sftpfs`, `ftpfs`, `smbfs`, and
+`webdavfs` all use them so redaction is consistent across packages.
 
-`RedactURI` is for URIs whose path may contain an `@`, like the URI of a file.
-The user info ends with the last `@` of the authority, unless a password with
-an unencoded `/`, `?` or `#` moved its end behind the authority: then the last
-`@` of the URI ends it. That is the case if the user info of the authority has
-a password, like `user:S3cr` of `sftp://user:S3cr@et/Pw@host/x`, which
-`url.Parse` takes for the host `et` with the path `/Pw@host/x`. An `@` in the
-path of a URI with a password can't be told apart from one of the password,
-so the host is redacted too: `sftp://user:secret@host/me@example.com` becomes
-`sftp://user:xxxxx@example.com`. Error messages lose the host, never a
-password. A URI with a username only, like `sftp://user@host/me@example.com`,
-keeps its `@` in the path. The last `@` also ends the user info if the host or
-port is invalid or the port is empty, like `user:secret` of
-`ftp://user:secret/x@host` and `user:` of `ftp://user:/%zz@host`, or if the
-authority has no user info and looks like a host with a port, like `u:123` of
-`ftp://u:123/x@host`, which `url.Parse` takes for the host `u` with the port
-`123`. A URI without `://` is returned unchanged. The doc comment of
-`RedactURI` lists every rule in the order it applies them.
+`RedactURI` is for URIs whose path may contain an `@` (such as a file URI). It
+returns any string without `://` unchanged, and otherwise chooses where user
+info ends:
 
-`RedactAddress` is for the address of a file system that is rejected because
-it has an `@` after the host or is no URL of the file system: everything up
-to the last `@` is the user info. It also redacts an address without scheme
-like `user:secret@host`. A `://` ends a scheme only after a valid scheme, a
-letter followed by letters, digits, `+`, `-` or `.`, so the password `pa://ss`
-of `user:pa://ss@host` is redacted too.
+1. **Normal authority:** user info ends at the last `@` of the authority. A URI
+   with a username only (like `sftp://user@host/me@example.com`) keeps `@` in
+   the path.
+2. **Password already present in authority:** if the authority's user info
+   contains a `:password`, user info extends to the **last `@` of the entire
+   URI**. An unencoded `/` or `@` in a password (like
+   `sftp://user:S3cr@et/Pw@host/x`, which `url.Parse` misreads as host `et`)
+   can't be distinguished from an `@` in the path, so
+   `sftp://user:secret@host/me@example.com` becomes
+   `sftp://user:xxxxx@example.com`—error messages may lose the host, never a
+   password.
+3. **Invalid host or invalid/empty port:** if the authority has an invalid host
+   or an invalid or empty port (like `ftp://user:secret/x@host` or
+   `ftp://user:/%zz@host`), user info extends to the last `@` of the URI.
+4. **Authority looks like `host:port` without user info:** if there is no `@`
+   in the authority and it looks like `host:port` followed by `@` later (like
+   `ftp://u:123/x@host`, which `url.Parse` reads as host `u` and port `123`),
+   user info extends to the last `@` of the URI.
 
-`RedactAddressWithoutScheme` is for an address that is rejected because it
-doesn't have the scheme of the file system. Its text before `://` can be a
-username with a password that starts with `//`, like `alice` with the password
-`//S3cret` of `alice://S3cret@host`, which `RedactAddress` takes for the scheme
-`alice` followed by the username `S3cret`. So it redacts as if there were no
-scheme, from the first `:` to the last `@`: `alice:xxxxx@host`. A URI with
-another scheme loses its username, like `ftp:xxxxx@host` for
-`ftp://user:secret@host`.
+See the doc comment of `RedactURI` for the exact rule order.
+
+`RedactAddress` is for a backend address rejected because it has an `@` after
+the host or is not a valid URL for the backend: everything up to the last `@`
+is treated as user info. It also redacts addresses without a scheme, like
+`user:secret@host`. A `://` ends a scheme only after a valid scheme (a letter
+followed by letters, digits, `+`, `-`, or `.`), so the password `pa://ss` in
+`user:pa://ss@host` is redacted too.
+
+`RedactAddressWithoutScheme` is for an address rejected because it lacks the
+backend's scheme. Text before `://` could be a username whose password starts
+with `//` (like `alice` with password `//S3cret` in `alice://S3cret@host`,
+which `RedactAddress` reads as scheme `alice` and username `S3cret`). It
+therefore redacts as if there were no scheme, from the first `:` to the last
+`@`: `alice:xxxxx@host`. A URI with another scheme loses its username
+(`ftp://user:secret@host` → `ftp:xxxxx@host`).
 
 ```go
 fsimpl.RedactURI("ftp://user:secret@host/me@example.com.txt") // "ftp://user:xxxxx@example.com.txt"
@@ -316,8 +337,8 @@ func DropboxContentHash(ctx context.Context, reader io.Reader) (string, error)
 The Dropbox content hash algorithm. It is the value of `fs.DefaultContentHash`,
 so `File.ContentHash` and `FileReader.ContentHash` return it unless you replace
 that variable. The hash is always computed from the content: `ContentHash`
-reads the whole file on every file system. Dropbox stores the same value in
-its file metadata, so hashes computed by go-fs can be compared with the
+reads the whole file on every file system. Dropbox stores the same value in its
+file metadata, so hashes computed by go-fs can be compared with the
 `content_hash` that Dropbox clients and APIs report.
 
 To use a standard hash instead, set `fs.DefaultContentHash` with

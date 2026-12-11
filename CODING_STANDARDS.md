@@ -1,18 +1,19 @@
 # go-fs coding standards
 
-Rules a reviewer applies to every diff. They are judgement calls that no
-linter checks; `./test-workspace.sh` covers the mechanical ones (go vet,
-staticcheck, gosec, govulncheck, `go mod tidy -diff`, cross-compiles).
+Rules a reviewer applies to every diff. They are judgment calls that no
+linter checks; `./test-workspace.sh` covers the mechanical ones (`go vet`,
+`go test -race`, `staticcheck`, `gosec`, `govulncheck`, `go mod tidy -diff`,
+standalone `GOWORK=off` builds, and cross-compiles).
 `AGENTS.md` holds the repo rules every agent needs while writing code.
 
-## Behaviour shared by file systems
+## Behavior shared by file systems
 
 - **A rule every file system must follow is a conformance check.** A change
-  that adds or changes behaviour of `fs.FileSystem`, one of its optional
+  that adds or changes behavior of `fs.FileSystem`, one of its optional
   interfaces, or a `File` method built on them adds or changes a check in
   `fstest` (`RunConformance`), so every backend runs it, together with a
   violation in `fstest/conformance_test.go` that proves the check fails.
-  A test of one backend alone is right only for behaviour of that backend.
+  A test of one backend alone is right only for behavior of that backend.
 - **Copies and moves are checked against every alias of the source.** A
   change to the same-file, into-itself or copy-then-delete logic of
   `CopyFile`, `CopyRecursive`, `Move` or a backend's native `Move` is covered
@@ -52,7 +53,7 @@ staticcheck, gosec, govulncheck, `go mod tidy -diff`, cross-compiles).
 
 ## Documentation
 
-- **One source of truth per behaviour.** The godoc of the function or
+- **One source of truth per behavior.** The godoc of the function or
   interface method states the contract. `README.md` and the how-tos in
   `docs/` summarize it and link to the godoc, a backend README states only
   how that backend differs. A diff that restates a contract in several places

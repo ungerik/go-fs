@@ -1,76 +1,85 @@
 # FileSystem interfaces
 
-Complete catalogue of the interfaces a go-fs backend can implement, and what
-the package does for every operation a backend leaves out.
+Complete catalog of the interfaces a go-fs backend can implement, and what the
+package does for every operation a backend leaves out.
 
 `filesystem.go` defines 28 interfaces: 27 file system interfaces and
-`WriteAborter` for writers. A backend implements two file system interfaces
-at most to be usable: `FileSystem` for reading, and `WriteFileSystem` if it
-can write. The other 25 are *optional*: when a backend does not implement
-one, the operation still works, built from the core primitives, or it is
-refused with `ErrUnsupported` where nothing can be emulated. A backend
-implements an optional interface only when it can do the job better than
-that fallback.
+`WriteAborter` for writers. A backend implements at most two file system
+interfaces to be usable: `FileSystem` for reading, and `WriteFileSystem` if it
+can write. The other 25 are *optional*: when a backend does not implement one,
+the operation still works—built from the core primitives—or is refused with
+`ErrUnsupported` where nothing can be emulated. A backend implements an
+optional interface only when it can do the job better than that fallback.
 
-For the reasoning behind this design see
+For the reasoning behind this design, see
 [Optional interfaces and emulation](explanation-optional-interfaces.md).
-For a guided walk-through of writing a backend see
+For a guided walk-through of writing a backend, see
 [Implement a file system](tutorial-implement-a-filesystem.md).
 
 ## FileSystem (required)
 
 Every backend implements this. Nothing works without it.
 
-| Method             | Signature                                          | Notes                                              |
-| ------------------ | -------------------------------------------------- | -------------------------------------------------- |
-| `ID`               | `ID() string`                                      | A string that identifies this file system uniquely among the registered ones and never changes. Computed at construction, never blocks. Format is implementation specific, see [ID](#id). |
-| `Prefix`           | `Prefix() string`                                  | URI prefix, e.g. `"file://"`, `"sftp://user@host"`. Must not be empty, see [the path contract](#the-path-contract). |
-| `Name`             | `Name() string`                                    | Name of the implementation, like `"SFTP"`.         |
-| `String`           | `String() string`                                  | Descriptive string for debug output, without passwords. |
-| `Separator`        | `Separator() string`                               | Path separator.                                    |
-| `ReadableWritable` | `ReadableWritable() (readable, writable bool)`     | Runtime direction. A backend that implements `WriteFileSystem` may still report `writable == false`. |
-| `RootDir`          | `RootDir() File`                                   | Root directory, or `InvalidFile` for file systems without one (`httpfs`). |
-| `CleanPath`        | `CleanPath(uriParts ...string) string`             | Joins and cleans; strips the prefix from the first part. Must not modify the passed slice. |
-| `Stat`             | `Stat(filePath string) (*FileInfo, error)`         | Follows symbolic links. Wraps `os.ErrNotExist` when missing. |
-| `ListDir`          | `ListDir(ctx, dirPath string, patterns []string, callback func(*FileInfo) error) error` | Non-recursive. The `FileInfo` of a symbolic link describes the entry itself, like `Lstat`. A callback error or a cancelled context stops the listing and is returned. |
-| `OpenReader`       | `OpenReader(filePath string) (io.ReadCloser, error)` | `ErrIsDirectory` for a directory, from opening, `Read` or `Close`. |
-| `Close`            | `Close() error`                                    | Unregisters the file system; every method returns `ErrFileSystemClosed` afterwards. Idempotent: calling it more than once returns nil. `fs.Local` only stops its watcher and stays usable; `Close` of `httpfs.Default` and `httpfs.DefaultTLS` does nothing, they stay registered and usable. |
+| Method             | Signature                                                                                                | Notes                                              |
+| ------------------ | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `ID`               | `ID() string`                                                                                            | Uniquely identifies this file system among registered ones and never changes. Computed at construction; never blocks. Format is implementation-specific; see [ID](#id). |
+| `Prefix`           | `Prefix() string`                                                                                        | URI prefix, e.g. `"file://"`, `"sftp://user@host"`. Must not be empty; see [The path contract](#the-path-contract). |
+| `Name`             | `Name() string`                                                                                          | Human-readable name of the implementation, like `"SFTP"`. |
+| `String`           | `String() string`                                                                                        | Descriptive string for debug output, without passwords. |
+| `Separator`        | `Separator() string`                                                                                     | Path separator.                                    |
+| `ReadableWritable` | `ReadableWritable() (readable, writable bool)`                                                           | Runtime direction. A backend that implements `WriteFileSystem` may still report `writable == false`. |
+| `RootDir`          | `RootDir() File`                                                                                         | Root directory, or `InvalidFile` for file systems without one (`httpfs`). |
+| `CleanPath`        | `CleanPath(uriParts ...string) string`                                                                   | Joins and cleans; strips the prefix from the first part. Must not modify the passed slice. |
+| `Stat`             | `Stat(filePath string) (*FileInfo, error)`                                                               | Follows symbolic links. Wraps `os.ErrNotExist` when missing. |
+| `ListDir`          | `ListDir(ctx context.Context, dirPath string, patterns []string, callback func(*FileInfo) error) error`  | Non-recursive. The `FileInfo` of a symbolic link describes the entry itself, like `Lstat`. A callback error or a canceled context stops the listing and is returned. |
+| `OpenReader`       | `OpenReader(filePath string) (io.ReadCloser, error)`                                                     | `ErrIsDirectory` for a directory, from opening, `Read`, or `Close`. |
+| `Close`            | `Close() error`                                                                                          | Unregisters the file system; every method returns `ErrFileSystemClosed` afterward. Idempotent: calling it more than once returns nil. `fs.Local` only stops its watcher and stays usable; `Close` on `httpfs.Default`, `httpfs.DefaultTLS`, and `fs.Invalid` is a no-op (they stay usable). |
 
 ### ID
 
-`ID()` is a string that identifies one file system uniquely among the
-registered ones and never changes for its lifetime. It is computed at
-construction and must never block, so it can be read from any code path.
+`ID()` returns a string that identifies a file system uniquely among registered
+ones and never changes for its lifetime. It is computed at construction and
+must never block, so it can be read from any code path.
 
-Where the backing store has an identifier of its own, that one is used — only
-two of the backends in this repository can: the local file system uses the
-file system id of the root volume, dropboxfs the Dropbox account id. Neither
-SFTP, FTP, WebDAV, SMB, S3, Azure Blob Storage nor a git server exposes such an
-identifier, so those use the coordinates that identify the store instead: the
-bucket, the container, the share, the user and host of the connection, or the
-repository URL and ref. The in-memory
-file system has no backing store and uses the id passed to its constructor, or
-a generated one; the archive and form file systems use their prefix with that
-id, like `zip://<id>`.
+Where the backing store exposes an identifier of its own, that identifier is
+used—only `fs.Local` and `dropboxfs` can do this. Remote protocols without a
+native store ID use the coordinates that identify the store (bucket, container,
+share, connection user/host, or repository URL and ref). In-memory, view, and
+archive file systems use their configured or generated ID.
 
-The format is therefore specific to the implementation and promises nothing
-beyond uniqueness and stability. Use `ID()` to tell two file systems apart,
-to key a cache, or as meta information; don't parse it. `Prefix()` is what
-builds URIs and `Name()` is for human readable output. The value of every
-file system is tabulated in the [README](../README.md#file-system-implementations).
+The format promises nothing beyond uniqueness and stability. Use `ID()` to tell
+two file systems apart, key a cache, or attach metadata; do not parse it. Use
+`Prefix()` to build URIs and `Name()` for human-readable output.
+
+| File system                                        | `ID()` value                                                                                          |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `fs.Local`                                         | Volume file system ID (`statfs` `f_fsid` on Unix, `statvfs` on NetBSD/Solaris/illumos, volume serial number on Windows, `local` on `js`/`wasip1`) |
+| `MemFileSystem`                                    | `MemFileSystemOptions.ID` (random if empty)                                                           |
+| `StdFileSystem`, `SubFileSystem`, `OverlayFileSystem` | The ID part of the prefix (random if empty)                                                        |
+| `httpfs`                                           | Prefix without trailing `://` (`http` / `https` for `Default` / `DefaultTLS`)                         |
+| `zipfs`, `tarfs`, `multipartfs`                    | Full prefix (`zip://<id>`, `tar://<id>`, `multipart://<id>`)                                          |
+| `s3fs`                                             | Bucket name, or `Options.Prefix` if set                                                               |
+| `azureblobfs`                                      | `<host>/<container path>` (prefix without `azblob://`)                                                |
+| `sftpfs`, `ftpfs`                                  | Connection prefix including scheme and non-default `:<port>` (`sftp://user@host`, `ftp://[user@]host`, `ftps://[user@]host`) |
+| `smbfs`                                            | `[<user>@]<host>[:<port>]/<share>` (prefix without `smb://`)                                          |
+| `webdavfs`                                         | `[<user>@]<host><base path>` (prefix without `webdav://`)                                             |
+| `dropboxfs`                                        | Dropbox account ID with its `dbid:` prefix (which the URI prefix omits)                               |
+| `gitfs`                                            | Full prefix (`git+<repository URL>@<escaped ref>`)                                                    |
 
 ## WriteFileSystem (required for writing)
 
-| Method       | Signature                                          | Notes                                              |
-| ------------ | -------------------------------------------------- | -------------------------------------------------- |
-| `OpenWriter` | `OpenWriter(filePath string, perm Permissions) (io.WriteCloser, error)` | Creates the file, or **truncates** an existing one. `ErrIsDirectory` for a directory. A writer that commits the data only in `Close` should implement `WriteAborter`. |
-| `MakeDir`    | `MakeDir(dirPath string, perm Permissions) error`  | Single directory, no parents. Wraps `os.ErrExist` if the path exists, except where directories are implicit. |
-| `Remove`     | `Remove(filePath string) error`                    | File or *empty* directory. Wraps `os.ErrNotExist` if missing, `ErrDirectoryNotEmpty` for a non-empty directory. |
+| Method       | Signature                                                                | Notes                                              |
+| ------------ | ------------------------------------------------------------------------ | -------------------------------------------------- |
+| `OpenWriter` | `OpenWriter(filePath string, perm Permissions) (io.WriteCloser, error)`  | Creates the file, or **truncates** an existing one. `ErrIsDirectory` for a directory. A writer that commits data only in `Close` should implement `WriteAborter`. |
+| `MakeDir`    | `MakeDir(dirPath string, perm Permissions) error`                        | Single directory, no parents. Wraps `os.ErrExist` if the path exists, except where directories are implicit. |
+| `Remove`     | `Remove(filePath string) error`                                          | File or *empty* directory. Wraps `os.ErrNotExist` if missing, `ErrDirectoryNotEmpty` for a non-empty directory. |
 
 A `perm` of zero means "the default permissions of the file system"; use
 `Permissions.OrDefault` to apply your own default.
 
-## WriteAborter
+## WriteAborter and reader/writer types
+
+### WriteAborter
 
 ```go
 type WriteAborter interface {
@@ -79,18 +88,31 @@ type WriteAborter interface {
 }
 ```
 
-Implemented by writers from `OpenWriter`, `OpenAppendWriter` and the
-package's emulations that commit the written data only in `Close`, like
-uploads to object stores. `Abort` discards the written data without committing
-it and releases the writer; `Close` after `Abort` is a no-op returning nil.
-`fs.CopyFile`, `File.ReadFrom`, the `WriteAll` emulation and the copy of a
-move abort the writer when the copy fails or the context is canceled, and
-otherwise return the error of `Close` joined with the copy error.
+Implemented by writers from `OpenWriter`, `OpenAppendWriter`, and the
+package's emulations that commit written data only in `Close`, such as uploads
+to object stores. `Abort` discards the written data without committing it and
+releases the writer; `Close` after `Abort` is a no-op returning nil.
 
-The writers of `s3fs`, `azureblobfs`, `dropboxfs`, `webdavfs` and `ftpfs`,
-the entry writers of `zipfs` and `tarfs`, and `fsimpl.NewWriteOnCloseFileBuffer`
-and `fsimpl.ReadWriteAllSeekCloser` implement it. Writers that write through,
-like the ones of the local, memory, SFTP and SMB file systems, don't.
+`fs.CopyFile`, `File.ReadFrom`, the `WriteAll` emulation, the `Append`
+emulation (via `AppendWriterFileSystem`), and the copy step of a move abort
+the writer when the transfer fails or the context is canceled; otherwise they
+return the error from `Close` joined with the copy error.
+
+The writers of `s3fs`, `azureblobfs`, `dropboxfs`, `webdavfs`, and `ftpfs`,
+the entry writers of `zipfs` and `tarfs`, `fsimpl.NewWriteOnCloseFileBuffer`,
+and `fsimpl.ReadWriteAllSeekCloser` implement `WriteAborter`. Writers that
+write through immediately—such as the local, memory, SFTP, and SMB file
+systems—do not.
+
+### Reader, writer, and event helper types
+
+| Type                   | Definition / methods                                                                               | Used by |
+| ---------------------- | -------------------------------------------------------------------------------------------------- | ------- |
+| `ReadCloser`           | Type alias for `io/fs.File` (`io.ReadCloser` plus `Stat() (io/fs.FileInfo, error)`)                | `File.OpenReader`, `FileReader.OpenReader` |
+| `WriteCloser`          | Type alias for `io.WriteCloser`                                                                    | `File.OpenWriter`, `File.OpenAppendWriter` |
+| `ReadAtSeekCloser`     | Combines `io.Reader`, `io.ReaderAt`, `io.Seeker`, `io.Closer`                                      | `File.OpenReadSeeker`, `FileReader.OpenReadSeeker` |
+| `ReadWriteSeekCloser`  | Combines `io.Reader`, `io.ReaderAt`, `io.Writer`, `io.WriterAt`, `io.Seeker`, `io.Closer`          | `ReadWriterFileSystem.OpenReadWriter`, `File.OpenReadWriter` |
+| `Event`                | Bitmask (`EventCreate`, `EventWrite`, `EventRemove`, `EventRename`, `EventChmod`) with `String()`, `HasCreate()`, `HasWrite()`, `HasRemove()`, `HasRename()`, `HasChmod()` | `WatchFileSystem.Watch`, `File.Watch` |
 
 ## Optional interfaces and their fallbacks
 
@@ -99,176 +121,212 @@ operation, or leave it out and get the fallback in the last column. The
 fallback is never an error unless the column says so, so callers can use the
 full `File` API against any backend.
 
-Every optional interface embeds `FileSystem` or `WriteFileSystem`. The
-setters of the permission, ownership, link and extended attribute interfaces
-are only called on file systems that report themselves as writable.
+Every optional interface embeds `FileSystem` or `WriteFileSystem`. The setters
+of the permission, ownership, link, and extended attribute interfaces are only
+called on file systems that report themselves as writable.
 
-### Reading, metadata and paths
+### Reading, metadata, and paths
 
-| Interface                    | Method                            | Fallback when not implemented                      |
-| ---------------------------- | --------------------------------- | -------------------------------------------------- |
-| `ExistsFileSystem`           | `Exists`                          | `Stat`; an error wrapping `os.ErrNotExist` becomes `false`, any other error is returned. |
-| `ReadAllFileSystem`          | `ReadAll`                         | `OpenReader` streamed into a buffer, context checked between reads. The returned slice belongs to the caller. |
-| `ListDirRecursiveFileSystem` | `ListDirRecursive`                | `ListDir` plus recursion into sub-directories. Directories are not passed to the callback, and patterns match the file name only. Entries deleted concurrently are skipped. Symbolic links are never followed, like by `filepath.WalkDir`: every link, also one to a directory, is passed to the callback like a file with `IsSymlink` set and `IsDir` false. Only a link at the listed path is followed. Native implementations must follow the same rule. |
-| `HiddenFileSystem`           | `IsHidden`                        | The name begins with a dot.                        |
-| `VolumeNameFileSystem`       | `VolumeName`                      | `""`, the path has no volume.                      |
-| `PrefixAliasFileSystem`      | `PrefixAliases`                   | No aliases; only `Prefix()` resolves to this file system. |
-| `AbsPathFileSystem`          | `IsAbsPath`, `AbsPath`, `RelPath` | Every path counts as absolute, `AbsPath` returns the path unchanged, and `RelPath` is computed by the package from the split path elements. |
-| `URIFileSystem`              | `PathFromURI`, `URIFromPath`, `SplitDirAndName` | The package decodes the percent-encoded characters after the prefix and cleans the rest with `CleanPath`; the URI of a path is the prefix followed by the path with `%` escaped. For file systems whose paths are URIs in escaped form, like `httpfs`. |
+| Interface                    | Method signature(s)                                                                                               | Fallback when not implemented |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `ExistsFileSystem`           | `Exists(filePath string) (bool, error)`                                                                           | `Stat`; an error wrapping `os.ErrNotExist` becomes `false`, any other error is returned. |
+| `ReadAllFileSystem`          | `ReadAll(ctx context.Context, filePath string) ([]byte, error)`                                                   | `OpenReader` streamed into a buffer, context checked between reads. The returned slice belongs to the caller. |
+| `ListDirRecursiveFileSystem` | `ListDirRecursive(ctx context.Context, dirPath string, patterns []string, callback func(*FileInfo) error) error`  | `ListDir` plus recursion into sub-directories; see [Recursive listing rules](#recursive-listing-rules). |
+| `HiddenFileSystem`           | `IsHidden(filePath string) bool`                                                                                  | Name begins with a dot (`.`). |
+| `VolumeNameFileSystem`       | `VolumeName(filePath string) string`                                                                              | `""` (path has no volume). |
+| `PrefixAliasFileSystem`      | `PrefixAliases() []string`                                                                                        | No aliases; only `Prefix()` resolves to this file system. |
+| `AbsPathFileSystem`          | `IsAbsPath(filePath string) bool`<br>`AbsPath(filePath string) string`<br>`RelPath(basePath, targPath string) (string, error)` | Every path counts as absolute, `AbsPath` returns the path unchanged, and `RelPath` is computed from split path elements. |
+| `URIFileSystem`              | `PathFromURI(uri string) string`<br>`URIFromPath(cleanPath string) string`<br>`SplitDirAndName(filePath string) (dir, name string)` | Decodes percent-encoded characters after the prefix and cleans with `CleanPath`; URI is prefix + path with `%` escaped. Used by backends whose paths are escaped URIs (`httpfs`). |
+
+#### Recursive listing rules
+
+Both the fallback and native `ListDirRecursive` implementations follow the same
+rules:
+
+- Directories are never passed to the callback (`IsDir` is always `false`).
+- `patterns` match the file name only.
+- Entries deleted concurrently during the walk are skipped.
+- Symbolic links are never followed while walking (like `filepath.WalkDir`):
+  every link—including a link to a directory or a dangling link—is passed to
+  the callback like a file with `IsSymlink` set and `IsDir` false.
+- Only a symbolic link at `dirPath` itself is followed.
 
 ### Writing
 
-| Interface                | Method             | Fallback when not implemented                      |
-| ------------------------ | ------------------ | -------------------------------------------------- |
-| `WriteAllFileSystem`     | `WriteAll`         | `OpenWriter` (which truncates, so a shorter write leaves no stale trailing bytes) plus `Close`, or `Abort` on a failed write or a canceled context. |
-| `AppendFileSystem`       | `Append`           | `OpenAppendWriter` if the backend has it, otherwise read the whole file and write it back with the data appended. |
-| `AppendWriterFileSystem` | `OpenAppendWriter` | The file is read into an `fsimpl.FileBuffer` seeked to the end; `Close` writes the whole buffer back, `Abort` discards it. |
-| `ReadWriterFileSystem`   | `OpenReadWriter`   | `fsimpl.ReadWriteAllSeekCloser`: the file is buffered in memory on first use and written back on `Close`. |
-| `TruncateFileSystem`     | `Truncate(ctx, filePath, size)` | `Stat` then read-modify-write: cut to `size` or zero-pad up to it. A no-op if the size already matches; `ErrIsDirectory` for a directory; a negative size is an error. |
-| `TouchFileSystem`        | `Touch`            | Creates the file if it is missing. On an **existing** file it returns `ErrUnsupported` — the fallback refuses to guess a modification time. |
-| `MakeAllDirsFileSystem`  | `MakeAllDirs`      | `MakeDir` for each missing parent, deepest last. A concurrent creation that returns `os.ErrExist` is re-checked with `Stat` and tolerated. |
-| `RemoveAllFileSystem`    | `RemoveAll`        | Recursive listing plus `Remove`. A path that does not exist is not an error, and entries removed concurrently are ignored. |
-| `CopyFileSystem`         | `CopyFile`         | `OpenReader` streamed into `OpenWriter` through a 4 MiB buffer. `destFile` is always the final path, never a directory to copy into. |
-| `MoveFileSystem`         | `Move(ctx, filePath, destPath)` | A copy of the file or directory tree, then the removal of the source after the copy succeeded. `destPath` is always the final path, never a directory to move into. |
-| `ValidateNameFileSystem` | `ValidateName` | Every name without a separator that is not empty, `.` or `..` counts as valid. `CopyFile`, `CopyRecursive`, `Move`, `MoveTo` and `Rename` check the names they write with `ValidateName` before they write anything, also the parent directories of a new path, which `MakeAllDirs` checks before it makes the first one, with a `Stat` only for a rejected name, which an existing directory may have, and also through a `SubFileSystem` or `OverlayFileSystem` to the file system that gets the writes; `CopyRecursive` checks every directory and the files and links that match its patterns. Existing entries are read and removed with every name, and copied and moved with their names within the file system, which holds them. The write methods of the backend itself, like `OpenWriter` and `WriteAll`, are not checked with `ValidateName`. Without it a name that the backend rejects fails a copy at that file. sftpfs, ftpfs, webdavfs, smbfs, s3fs, azureblobfs, dropboxfs and the zipfs and tarfs writers implement it. |
+| Interface                | Method signature(s)                                                                  | Fallback when not implemented |
+| ------------------------ | ------------------------------------------------------------------------------------ | ----------------------------- |
+| `WriteAllFileSystem`     | `WriteAll(ctx context.Context, filePath string, data []byte, perm Permissions) error` | `OpenWriter` (which truncates, leaving no stale trailing bytes) plus `Close`, or `Abort` on a failed write or canceled context. |
+| `AppendFileSystem`       | `Append(ctx context.Context, filePath string, data []byte, perm Permissions) error`  | `OpenAppendWriter` if implemented, otherwise read the whole file and write it back with `data` appended. |
+| `AppendWriterFileSystem` | `OpenAppendWriter(filePath string, perm Permissions) (io.WriteCloser, error)`        | Reads the file into an `fsimpl.FileBuffer` seeked to the end; `Close` writes the whole buffer back, `Abort` discards it. |
+| `ReadWriterFileSystem`   | `OpenReadWriter(filePath string, perm Permissions) (ReadWriteSeekCloser, error)`     | `fsimpl.ReadWriteAllSeekCloser`: buffers the file in memory on first use and writes back on `Close` if modified. |
+| `TruncateFileSystem`     | `Truncate(ctx context.Context, filePath string, size int64) error`                   | `Stat` then read-modify-write: cut to `size` or zero-pad up to it. No-op if size already matches; `ErrIsDirectory` for a directory; negative `size` is an error. |
+| `TouchFileSystem`        | `Touch(filePath string, perm Permissions) error`                                     | Creates the file if missing. On an **existing** file it returns `ErrUnsupported`—the fallback refuses to guess a modification time. |
+| `MakeAllDirsFileSystem`  | `MakeAllDirs(dirPath string, perm Permissions) error`                                | `MakeDir` for each missing parent, deepest last. A concurrent `os.ErrExist` is re-checked with `Stat` and tolerated. |
+| `RemoveAllFileSystem`    | `RemoveAll(ctx context.Context, filePath string) error`                              | Recursive listing plus `Remove`. A missing path is not an error, and concurrently removed entries are ignored. |
+| `CopyFileSystem`         | `CopyFile(ctx context.Context, srcFile, destFile string) error`                      | `OpenReader` streamed into `OpenWriter` through a 4 MiB buffer. `destFile` is always the final path, never a directory to copy into. |
+| `MoveFileSystem`         | `Move(ctx context.Context, filePath, destPath string) error`                         | Copies the file or directory tree, then removes the source only after the copy succeeds. `destPath` is always the final path, never a directory to move into. |
+| `ValidateNameFileSystem` | `ValidateName(name string) error`                                                    | Every name without a separator that is not empty, `.`, or `..` counts as valid; see [Name validation rules](#name-validation-rules). |
 
 There is no rename interface: `File.Rename` is a `Move` within the directory,
 so it uses the native `Move` where the backend has one.
 
-The overwrite semantics are the same for the native implementations and the
-fallbacks, and the conformance suite checks them:
+#### Name validation rules
 
-| Destination        | `Move` (and `File.Rename`)                         | `CopyFile`          |
-| ------------------ | -------------------------------------------------- | ------------------- |
-| missing            | proceeds                                           | proceeds            |
-| existing file      | replaced, as by `os.Rename` (`ErrIsNotDirectory` if the source is a directory) | replaced |
-| existing directory | an error wrapping `os.ErrExist` (`ErrAlreadyExists`), never merged or deleted | `ErrIsDirectory` |
+`ValidateNameFileSystem` lets backends reject names their separator allows
+before a multi-file operation writes anything (`sftpfs`, `ftpfs`, `webdavfs`,
+`smbfs`, `s3fs`, `azureblobfs`, `dropboxfs`, and the `zipfs` and `tarfs`
+writers implement it):
 
-A destination equal to the source is a no-op returning nil, like `os.Rename`.
-Moving a directory into itself or one of its sub-directories is an error
-wrapping `os.ErrInvalid`; the package checks it before it calls a native
-`Move`. The package functions also compare source and destination through
-`SubFileSystem`s to their parent and through an `OverlayFileSystem` to its
-layers, on every file system by path and on the local file system also by
-file identity: a copy or move onto the same file is a no-op, and copying or
-moving a directory into one of its sub-directories that way, also into
-a sub-directory of either layer of an overlay directory, is an error wrapping
-`os.ErrInvalid`. So is moving an entry of an overlay's base layer to its path
-in the upper layer. The package functions `fs.Move`, `File.MoveTo` and `fs.CopyFile`
-resolve a destination that is an existing directory to "into the directory"
-before these rules apply.
+- **Checked up front:** `CopyFile`, `CopyRecursive`, `Move`, `MoveTo`, and
+  `Rename` validate every name they would write before writing anything,
+  including missing parent directories that `MakeAllDirs` would create (calling
+  `Stat` only on a rejected parent name, since an existing directory may keep
+  it). `CopyRecursive` checks every directory as well as the files and links
+  that match its patterns.
+- **Through views:** validation forwards through `SubFileSystem` and
+  `OverlayFileSystem` to the file system that receives the writes.
+- **Exemptions:** existing entries can always be read or removed regardless of
+  name, and copied or moved with their existing names within the same file
+  system. Direct backend write methods (`OpenWriter`, `WriteAll`, etc.) do not
+  call `ValidateName`.
 
-Below the root of a directory copy, an entry that the copy already wrote for
-another source name is not replaced in a move, in a directory that
-`CopyRecursive` creates and in an existing local directory (also through a
-`SubFileSystem` or as the upper layer of an `OverlayFileSystem`); other file
-systems replace it in an existing directory. This happens when the destination
-doesn't tell two names apart, like another case or Unicode normalization. In
-a move, and in any directory that `CopyRecursive` creates, every existing
-entry is an error wrapping `os.ErrExist`, also one that another process
-creates during the move; in an existing local directory the entries are told
-apart by file identity. Two hard links of one file are two entries there:
-both are written into the one file, which keeps the data written last, like
-`cp`.
+### Overwrite, alias, and name rules
 
-A destination file that the copy would write into (named pipe, device,
-socket) is an error wrapping `os.ErrExist`, not written into. Local
-destinations are told by their file mode, so the placeholders of OneDrive
-files, which Windows reports as irregular, are replaced like regular files;
-writing over other reparse points, like AppExecLinks, fails with the error of
-the write. Other file systems refuse every entry that `FileInfo.IsRegular`
-doesn't describe as regular. An `OverlayFileSystem` destination is checked
-at its upper layer, so a special file of the base layer is no error. For
-local destinations, names that `filepath.Localize` rejects, and on Windows
-names ending in a dot or space or containing `< > " | ? *` or a control
-character, are errors wrapping `os.ErrInvalid`. Between file systems these names are
-checked for every entry of the source, also empty directories and entries
-the patterns don't select, before anything is written. A malformed pattern
-fails before anything is written too.
+The overwrite semantics are identical for native implementations and fallbacks,
+and the conformance suite verifies them:
+
+| Destination        | `Move` (and `File.Rename`)                                                     | `CopyFile`       |
+| ------------------ | ------------------------------------------------------------------------------ | ---------------- |
+| missing            | proceeds                                                                       | proceeds         |
+| existing file      | replaced, as by `os.Rename` (`ErrIsNotDirectory` if the source is a directory) | replaced         |
+| existing directory | error wrapping `os.ErrExist` (`ErrAlreadyExists`), never merged or deleted     | `ErrIsDirectory` |
+
+The package functions `fs.Move`, `File.MoveTo`, and `fs.CopyFile` resolve an
+existing directory destination to "into the directory" before applying these
+rules.
+
+- **Self and ancestor checks:** a destination equal to the source is a no-op
+  returning nil, like `os.Rename`. Moving a directory into itself or any
+  sub-directory returns an error wrapping `os.ErrInvalid` (checked before
+  calling a native `Move`). Package functions compare source and destination
+  through `SubFileSystem` to its parent and through `OverlayFileSystem` to its
+  layers—by path everywhere, and on `fs.Local` by file identity as well.
+  Copying or moving a directory into a sub-directory of either layer of an
+  overlay directory, or moving an entry from an overlay's base layer to its
+  path in the upper layer, returns an error wrapping `os.ErrInvalid`.
+- **Name collisions during directory copy or move:** when a destination
+  conflates two distinct source names (for example, case-insensitivity or
+  Unicode normalization), an entry already written for another source name is
+  not overwritten in a move, in a directory created by `CopyRecursive`, or in
+  an existing local directory (including through `SubFileSystem` or an
+  `OverlayFileSystem` upper layer); other backends overwrite it in an existing
+  directory. In a move or a newly created `CopyRecursive` directory, any
+  existing entry—including one created concurrently by another process—fails
+  with an error wrapping `os.ErrExist`. In an existing local directory, entries
+  are distinguished by file identity; two hard links to the same file are two
+  entries and both write into that file, keeping the last write, like `cp`.
+- **Special files:** attempting to write onto a non-regular destination file
+  (named pipe, device, socket) fails with an error wrapping `os.ErrExist`.
+  Local destinations check file mode so OneDrive placeholders (reported as
+  irregular by Windows) are replaced like regular files, while other reparse
+  points (such as AppExecLinks) fail with the write error. Non-local backends
+  refuse every entry where `FileInfo.IsRegular` is false. An
+  `OverlayFileSystem` destination is checked only at its upper layer, so a
+  special file in the base layer is not an error.
+- **Local name checks and patterns:** for local destinations, names rejected by
+  `filepath.Localize`—and on Windows, names ending in a dot or space or
+  containing `< > " | ? *` or a control character—fail with an error wrapping
+  `os.ErrInvalid`. Between file systems, these names are checked across all
+  source entries (including empty directories and entries not selected by
+  patterns) before anything is written. A malformed pattern also fails before
+  anything is written.
 
 ### Capabilities with no fallback
 
 These return an error wrapping `errors.ErrUnsupported` when the backend does
 not implement them, because there is nothing sensible to emulate.
 
-| Interface                | Methods                                            | Behaviour without it                             |
-| ------------------------ | -------------------------------------------------- | ------------------------------------------------ |
-| `PermissionsFileSystem`  | `SetPermissions`                                   | `ErrUnsupported`                                 |
-| `UserFileSystem`         | `User`, `SetUser`                                  | `ErrUnsupported`                                 |
-| `GroupFileSystem`        | `Group`, `SetGroup`                                | `ErrUnsupported`                                 |
-| `SymbolicLinkFileSystem` | `Lstat`, `CreateSymbolicLink`, `ReadSymbolicLink`  | `ErrUnsupported`; `File.Lstat` returns the same as `Stat` and `File.IsSymbolicLink` false |
-| `XAttrFileSystem`        | `ListXAttr`, `GetXAttr`, `SetXAttr`, `RemoveXAttr` | `ErrUnsupported`                                 |
-| `WatchFileSystem`        | `Watch`                                            | `ErrUnsupported`                                 |
+| Interface                | Method signature(s)                                                                                                                                                                                                                         | Behavior without it |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `PermissionsFileSystem`  | `SetPermissions(filePath string, perm Permissions) error`                                                                                                                                                                                   | `ErrUnsupported` |
+| `UserFileSystem`         | `User(filePath string) (string, error)`<br>`SetUser(filePath, user string) error`                                                                                                                                                           | `ErrUnsupported` |
+| `GroupFileSystem`        | `Group(filePath string) (string, error)`<br>`SetGroup(filePath, group string) error`                                                                                                                                                        | `ErrUnsupported` |
+| `SymbolicLinkFileSystem` | `Lstat(filePath string) (*FileInfo, error)`<br>`CreateSymbolicLink(targetPath, linkPath string) error`<br>`ReadSymbolicLink(linkPath string) (targetPath string, err error)`                                                                | `ErrUnsupported`; `File.Lstat` falls back to `Stat` and `File.IsSymbolicLink` returns `false` |
+| `XAttrFileSystem`        | `ListXAttr(filePath string, followSymlinks bool) ([]string, error)`<br>`GetXAttr(filePath, name string, followSymlinks bool) ([]byte, error)`<br>`SetXAttr(filePath, name string, data []byte, flags XAttrFlags, followSymlinks bool) error`<br>`RemoveXAttr(filePath, name string, followSymlinks bool) error` | `ErrUnsupported` |
+| `WatchFileSystem`        | `Watch(filePath string, onEvent func(File, Event)) (cancel func() error, err error)`                                                                                                                                                        | `ErrUnsupported` |
 
-`Lstat` describes a symbolic link itself, with `FileInfo.IsSymlink` set,
-where `Stat` follows it. `SetXAttr` takes `XAttrFlags`: `XAttrCreate` fails
-with an error wrapping `os.ErrExist` if the attribute exists, `XAttrReplace`
-with an error wrapping `os.ErrNotExist` if it doesn't, and zero flags create
-or replace it. `GetXAttr` and `RemoveXAttr` of a missing attribute also fail
-with an error wrapping `os.ErrNotExist`, on every file system and platform.
-The local file system emulates the flags on platforms whose extended
-attributes have none.
-
-`Watch` calls the callback of one watch serially, in the order of the events,
-on a goroutine of the file system, so a slow callback only delays the later
-events of the same watch. The events are the bitmask `Event` with the
-constants `EventCreate`, `EventWrite`, `EventRemove`, `EventRename` and
-`EventChmod`.
+- **Symbolic links:** `Lstat` describes a symbolic link itself with
+  `FileInfo.IsSymlink` set, whereas `Stat` follows it.
+- **Extended attributes:** `SetXAttr` accepts `XAttrFlags`: `XAttrCreate` fails
+  with an error wrapping `os.ErrExist` if the attribute exists, `XAttrReplace`
+  fails with an error wrapping `os.ErrNotExist` if it does not, and zero flags
+  create or replace it. `GetXAttr` and `RemoveXAttr` on a missing attribute
+  wrap `os.ErrNotExist` on every file system and platform. `fs.Local` emulates
+  the flags on platforms whose native APIs lack them.
+- **Watch:** `Watch` invokes the callback for a given watch serially, in event
+  order, on a goroutine of the file system, so a slow callback only delays
+  later events for that same watch. Events use the `Event` bitmask
+  (`EventCreate`, `EventWrite`, `EventRemove`, `EventRename`, `EventChmod`).
 
 ## Backend support matrix
 
 Which backends implement which optional interface natively. The conformance
-suite in `fstest` runs every native implementation against the same checks
-as the emulation. `✓` native, `–` uses the fallback (works the same, just not
-specialized), `r/o` read-only backend so the write operation does not apply.
+suite in `fstest` runs every native implementation against the same checks as
+the emulation.
 
-| Capability             |  s3 | azblob | sftp | ftp | smb | dropbox | webdav | http | git |
-| ---------------------- | :-: | :----: | :--: | :-: | :-: | :-----: | :----: | :--: | :-: |
-| CopyFile (server-side) |  ✓  |   ✓    |  –   |  –  |  –  |    ✓    |   ✓    |  –   |  –  |
-| Move                   |  –  |   ✓    |  ✓   |  ✓  |  ✓  |    ✓    |   ✓    |  –   |  –  |
-| Exists                 |  –  |   –    |  –   |  –  |  –  |    –    |   –    |  ✓   |  ✓  |
-| ReadAll                |  ✓  |   ✓    |  –   |  ✓  |  ✓  |    –    |   ✓    |  ✓   |  ✓  |
-| WriteAll               |  ✓  |   ✓    |  –   |  ✓  |  ✓  |    ✓    |   ✓    | r/o  | r/o |
-| Append                 |  –  |   –    |  –   |  ✓  |  –  |    –    |   –    | r/o  | r/o |
-| OpenAppendWriter       |  –  |   –    |  ✓   |  ✓  |  ✓  |    –    |   –    | r/o  | r/o |
-| OpenReadWriter         |  ✓  |   ✓    |  ✓   |  ✓  |  ✓  |    ✓    |   –    | r/o  | r/o |
-| Touch                  |  ✓  |   ✓    |  ✓   |  ✓  |  ✓  |    –    |   –    | r/o  | r/o |
-| Truncate               |  –  |   –    |  ✓   |  –  |  ✓  |    –    |   –    | r/o  | r/o |
-| MakeAllDirs            |  –  |   –    |  ✓   |  –  |  ✓  |    –    |   –    | r/o  | r/o |
-| RemoveAll              |  ✓  |   ✓    |  ✓   |  ✓  |  ✓  |    ✓    |   ✓    | r/o  | r/o |
-| ListDirRecursive       |  ✓  |   ✓    |  ✓   |  ✓  |  –  |    ✓    |   –    |  –   |  ✓  |
-| SetPermissions         |  –  |   –    |  ✓   |  –  |  ✓  |    –    |   –    | r/o  | r/o |
-| Symbolic links         |  –  |   –    |  ✓   |  –  |  ✓  |    –    |   –    |  –   |  –  |
-| Seeking reads          |  –  |   ✓    |  ✓   |  –  |  ✓  |    –    |   ✓    |  –   |  ✓  |
-| ValidateName           |  ✓  |   ✓    |  ✓   |  ✓  |  ✓  |    ✓    |   ✓    | r/o  | r/o |
+- `✓` — native implementation
+- `–` — fallback emulation (works the same, just not specialized)
+- `✗` — not supported (returns `ErrUnsupported`)
+- `r/o` — read-only backend; write operation does not apply (`ErrReadOnlyFileSystem`)
 
-"Seeking reads" is not an interface: it means that the readers of
-`OpenReader` implement `fs.ReadAtSeekCloser`, so `File.OpenReadSeeker` needs
-no buffer. `sftpfs` and `ftpfs` return the prefix with the default port of
-their protocol from `PrefixAliases`, so URIs with `:22` or `:21` resolve to
-them too, and `httpfs` implements `URIFileSystem`.
+| Capability               |  s3 | azblob | sftp | ftp | smb | dropbox | webdav | http | git |
+| ------------------------ | :-: | :----: | :--: | :-: | :-: | :-----: | :----: | :--: | :-: |
+| **Reading**              |     |        |      |     |     |         |        |      |     |
+| Exists                   |  –  |   –    |  –   |  –  |  –  |    –    |   –    |  ✓   |  ✓  |
+| ReadAll                  |  ✓  |   ✓    |  –   |  ✓  |  ✓  |    –    |   ✓    |  ✓   |  ✓  |
+| ListDirRecursive         |  ✓  |   ✓    |  ✓   |  ✓  |  –  |    ✓    |   –    |  ✗   |  ✓  |
+| Seeking reads            |  –  |   ✓    |  ✓   |  –  |  ✓  |    –    |   ✓    |  –   |  ✓  |
+| **Writing**              |     |        |      |     |     |         |        |      |     |
+| WriteAll                 |  ✓  |   ✓    |  –   |  ✓  |  ✓  |    ✓    |   ✓    | r/o  | r/o |
+| Append                   |  –  |   –    |  –   |  ✓  |  –  |    –    |   –    | r/o  | r/o |
+| OpenAppendWriter         |  –  |   –    |  ✓   |  ✓  |  ✓  |    –    |   –    | r/o  | r/o |
+| OpenReadWriter           |  ✓  |   ✓    |  ✓   |  ✓  |  ✓  |    ✓    |   –    | r/o  | r/o |
+| Touch                    |  ✓  |   ✓    |  ✓   |  ✓  |  ✓  |    –    |   –    | r/o  | r/o |
+| Truncate                 |  –  |   –    |  ✓   |  –  |  ✓  |    –    |   –    | r/o  | r/o |
+| MakeAllDirs              |  –  |   –    |  ✓   |  –  |  ✓  |    –    |   –    | r/o  | r/o |
+| RemoveAll                |  ✓  |   ✓    |  ✓   |  ✓  |  ✓  |    ✓    |   ✓    | r/o  | r/o |
+| CopyFile (server-side)   |  ✓  |   ✓    |  –   |  –  |  –  |    ✓    |   ✓    | r/o  | r/o |
+| Move                     |  –  |   ✓    |  ✓   |  ✓  |  ✓  |    ✓    |   ✓    | r/o  | r/o |
+| ValidateName             |  ✓  |   ✓    |  ✓   |  ✓  |  ✓  |    ✓    |   ✓    | r/o  | r/o |
+| **Capabilities**         |     |        |      |     |     |         |        |      |     |
+| SetPermissions           |  ✗  |   ✗    |  ✓   |  ✗  |  ✓  |    ✗    |   ✗    | r/o  | r/o |
+| Symbolic links           |  ✗  |   ✗    |  ✓   |  ✗  |  ✓  |    ✗    |   ✗    |  ✗   |  ✗  |
 
-`LocalFileSystem` and `MemFileSystem` implement almost every optional
-interface. `LocalFileSystem` leaves `Exists` (a `Stat`) and
-`ListDirRecursive` (no faster than the generic walk) to the fallback, and
-implements `UserFileSystem` and `GroupFileSystem` only on Unix.
-`MemFileSystem` implements `Exists`, `ListDirRecursive`, `UserFileSystem` and
-`GroupFileSystem` too, and leaves out `HiddenFileSystem` and
-`AbsPathFileSystem`, whose defaults fit it.
+Notes on specific backends and built-in file systems:
 
-The views forward to the file systems they are built on: `SubFileSystem`
-implements the reading, writing, copy, move, permission, link and watch
-interfaces and passes them to its parent, which falls back where it has no
-native implementation. `OverlayFileSystem` implements `ReadAll` and the
-writing interfaces except copy and move, `StdFileSystem` provides `ReadAll`
-and `ListDirRecursive`.
-
-The archive and request-scoped backends implement a mode-dependent subset:
-`zipfs.Reader` and `tarfs.Reader` provide `Exists`, `ReadAll` and
-`ListDirRecursive`; the writers provide `Touch` and `MakeAllDirs`
-(`tarfs.Writer` also `WriteAll`, both writers also `ValidateName`);
-`multipartfs` is read-only and provides
-`Exists` and `ReadAll`.
+- **Seeking reads** is not a file system interface: it means readers from
+  `OpenReader` implement `fs.ReadAtSeekCloser`, so `File.OpenReadSeeker` needs
+  no in-memory buffer.
+- **Prefix aliases & URIFileSystem:** `sftpfs` (`:22`), `ftpfs` (`:21`), and
+  `smbfs` (`:445`) return the prefix with their protocol's default port from
+  `PrefixAliases`, so URIs spelling out the default port resolve to them too.
+  `httpfs` implements `URIFileSystem`.
+- **`LocalFileSystem` and `MemFileSystem`** implement almost every optional
+  interface. `LocalFileSystem` leaves `Exists` (a `Stat`) and
+  `ListDirRecursive` (no faster than the generic walk) to the fallback, and
+  implements `UserFileSystem` and `GroupFileSystem` only on Unix.
+  `MemFileSystem` implements `Exists`, `ListDirRecursive`, `UserFileSystem`,
+  and `GroupFileSystem` as well, and leaves out `HiddenFileSystem` and
+  `AbsPathFileSystem`, whose defaults fit it.
+- **Views:** `SubFileSystem` implements the reading, writing, copy, move,
+  permission, link, and watch interfaces and forwards to its parent (which
+  falls back where it has no native implementation). `OverlayFileSystem`
+  implements `ReadAll` and the writing interfaces except copy and move;
+  `StdFileSystem` provides `ReadAll` and `ListDirRecursive`.
+- **Archives and forms:** `zipfs.Reader` and `tarfs.Reader` provide `Exists`,
+  `ReadAll`, and `ListDirRecursive`; the writers provide `Touch`,
+  `MakeAllDirs`, and `ValidateName` (`tarfs.Writer` also provides `WriteAll`).
+  `multipartfs` is read-only and provides `Exists` and `ReadAll`.
 
 ## The path contract
 
@@ -283,17 +341,17 @@ with the prefix. A clean path is the output of `CleanPath`:
 
 An empty path never reaches a backend; the package returns `ErrEmptyPath`.
 
-The URI of a path is `Prefix()` followed by the path with every `%` escaped
-as `%25` (`fsimpl.EscapeURIPath`), because `ParseRawURI` decodes the URL
-escapes after the prefix. A file system that implements `URIFileSystem`
-converts between URIs and paths itself and nothing is decoded.
+The URI of a path is `Prefix()` followed by the path with every `%` escaped as
+`%25` (`fsimpl.EscapeURIPath`), because `ParseRawURI` decodes the URL escapes
+after the prefix. A file system that implements `URIFileSystem` converts
+between URIs and paths itself and nothing is decoded.
 
 A URI matches the prefix of a file system only at a boundary: the URI ends
 after the prefix, the prefix ends with a slash (like `scheme://`), or the
 prefix is followed by a slash or the separator of the file system. So the
 prefix `s3://logs` matches `s3://logs/key`, but not `s3://logs-archive/key`.
-The file system with the longest matching prefix or prefix alias wins, and
-the URIs of every file system must satisfy the rule.
+The file system with the longest matching prefix or prefix alias wins, and the
+URIs of every file system must satisfy this rule.
 
 `fsimpl.PathHelper` implements all of this for you; see
 [fsimpl reference](reference-fsimpl.md).
@@ -302,23 +360,23 @@ the URIs of every file system must satisfy the rule.
 
 Implementations must return errors that satisfy `errors.Is` for:
 
-| Condition                                  | Error                                                 |
-| ------------------------------------------ | ----------------------------------------------------- |
-| File does not exist                        | `os.ErrNotExist`                                      |
-| `MakeDir` on an existing path              | `os.ErrExist`                                         |
-| `Move` onto an existing directory          | `os.ErrExist`                                         |
-| Operation needs a directory                | `ErrIsNotDirectory`, checked with `errors.Is(err, fs.ErrIsNotDirectory{})` |
-| Operation cannot act on a directory        | `ErrIsDirectory`, checked with `errors.Is(err, fs.ErrIsDirectory{})` |
-| `Remove` of a non-empty directory          | `ErrDirectoryNotEmpty`, checked with `errors.Is(err, fs.ErrDirectoryNotEmpty{})` |
-| `Remove` or `RemoveAll` of the root        | `os.ErrInvalid` |
-| Directory moved into itself                | `os.ErrInvalid`                                       |
-| Called after `Close`                       | `ErrFileSystemClosed`                                 |
-| Context cancelled                          | the context error                                     |
+| Condition                                  | Error                                                                             |
+| ------------------------------------------ | --------------------------------------------------------------------------------- |
+| File does not exist                        | `os.ErrNotExist`                                                                  |
+| `MakeDir` on an existing path              | `os.ErrExist`                                                                     |
+| `Move` onto an existing directory          | `os.ErrExist`                                                                     |
+| Operation needs a directory                | `ErrIsNotDirectory`, checked with `errors.Is(err, fs.ErrIsNotDirectory{})`        |
+| Operation cannot act on a directory        | `ErrIsDirectory`, checked with `errors.Is(err, fs.ErrIsDirectory{})`              |
+| `Remove` of a non-empty directory          | `ErrDirectoryNotEmpty`, checked with `errors.Is(err, fs.ErrDirectoryNotEmpty{})`  |
+| `Remove` or `RemoveAll` of the root        | `os.ErrInvalid`                                                                   |
+| Directory moved into itself                | `os.ErrInvalid`                                                                   |
+| Called after `Close`                       | `ErrFileSystemClosed`                                                             |
+| Context canceled                           | the context error                                                                 |
 
 Read-only and write-only file systems need no checks of their own: the package
 returns `ErrReadOnlyFileSystem` and `ErrWriteOnlyFileSystem` based on what
 `ReadableWritable` reports. See [Errors](reference-errors.md) for the full
-catalogue.
+catalog.
 
 ## Related
 

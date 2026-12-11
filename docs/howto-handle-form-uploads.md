@@ -20,10 +20,15 @@ import (
     "unger.software/go-fs/multipartfs"
 )
 
-const maxUploadSize = 32 << 20 // 32 MB kept in memory, the rest spills to temp files
+const (
+    maxUploadBytes = 64 << 20 // 64 MiB hard cap on the HTTP request body
+    maxMemory      = 32 << 20 // 32 MiB kept in memory; the rest spills to temp files
+)
 
 func uploadHandler(w http.ResponseWriter, r *http.Request) {
-    formFS, err := multipartfs.NewFromRequest(r, maxUploadSize, "") // "" = random id
+    r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+
+    formFS, err := multipartfs.NewFromRequest(r, maxMemory, "") // "" = random id
     if err != nil {
         http.Error(w, "could not parse upload", http.StatusBadRequest)
         return
@@ -42,16 +47,17 @@ func uploadHandler(w http.ResponseWriter, r *http.Request) {
 that `FormFile` and `FormFiles` return only work while it is registered.
 
 `Close` unregisters the file system, closes the readers of uploaded files that
-are still open and removes the temporary files the form spilled to disk, so the
-`defer` is not optional. After it, every method that returns an error returns
-`fs.ErrFileSystemClosed`. `FormValue`, `FormValues` and the values of
-`formFS.Form` keep working, they are held in memory. If the temporary files
-can't be removed, `Close` returns the error and a second `Close` tries again.
+are still open, and removes the temporary files the form spilled to disk, so the
+`defer` is not optional. After it, every file-system method (other than `Close`,
+which is idempotent) returns an error wrapping `fs.ErrFileSystemClosed`.
+`FormValue`, `FormValues`, and the values of `formFS.Form` keep working because
+they are held in memory. If the temporary files can't be removed, `Close`
+returns the error and a second `Close` tries again.
 
 The `maxMemory` argument is what `http.Request.ParseMultipartForm` means by it:
 how much is buffered in memory before spilling to temp files, not a hard limit
-on the upload. Cap the request itself with `http.MaxBytesReader` if you need
-one.
+on the upload. Always cap the request body with `http.MaxBytesReader` as shown
+above so a client cannot fill the disk with temp files.
 
 ### 2. Read the non-file form values
 
@@ -121,6 +127,13 @@ err = fs.CopyFile(r.Context(), file, fs.File("s3://bucket/uploads/"))
 A destination that is an existing directory gets a file with the source's base
 name. Missing parent directories are created.
 
+> [!TIP]
+> `fs.File("/srv/uploads/")` strips its trailing slash when cleaned, so if
+> `/srv/uploads` does not exist yet, `CopyFile` will create a **file** named
+> `uploads` instead of a directory. When the target directory may need to be
+> created, pass the full target file path:
+> `fs.File("/srv/uploads").Join(file.Name())`.
+
 To buffer it in memory instead:
 
 ```go
@@ -132,7 +145,8 @@ memFile, err := fs.ReadMemFile(r.Context(), file)
 If you parsed the form yourself, wrap it instead:
 
 ```go
-err := r.ParseMultipartForm(maxUploadSize)
+r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+err := r.ParseMultipartForm(maxMemory)
 if err != nil {
     return err
 }
@@ -152,9 +166,13 @@ When you just want the bytes and no file system, the root package has a
 shortcut that reads everything into memory:
 
 ```go
-filesByField, err := fs.ParseRequestMultipartFormMemFiles(r, maxUploadSize)
+r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+filesByField, err := fs.ParseRequestMultipartFormMemFiles(r, maxMemory)
 if err != nil {
     return err
+}
+if r.MultipartForm != nil {
+    defer r.MultipartForm.RemoveAll()
 }
 for field, memFiles := range filesByField {
     for _, mf := range memFiles {
@@ -167,15 +185,13 @@ for field, memFiles := range filesByField {
 parsed. Use these for small uploads; use `multipartfs` when the upload may be
 large or when you want to stream it somewhere without buffering.
 
-`maxMemory` doesn't bound the memory here: every file is read into a `MemFile`,
-including the ones that `ParseMultipartForm` spilled to temp files, so the
-whole upload ends up in memory. Limit the request body with
-`http.MaxBytesReader` before calling it:
-
-```go
-r.Body = http.MaxBytesReader(w, r.Body, maxUploadSize)
-filesByField, err := fs.ParseRequestMultipartFormMemFiles(r, maxUploadSize)
-```
+> [!WARNING]
+> `maxMemory` does not bound memory here: every uploaded file is read into a
+> `MemFile`, including parts that `ParseMultipartForm` spilled to temp files,
+> so the entire upload ends up in RAM. Always wrap `r.Body` with
+> `http.MaxBytesReader` first. `ParseRequestMultipartFormMemFiles` also does
+> not call `r.MultipartForm.RemoveAll()`, so defer it yourself whenever
+> `maxMemory` is smaller than your `http.MaxBytesReader` limit.
 
 ## How the file system is laid out
 
@@ -187,22 +203,26 @@ multipart://<id>/attachment/report.pdf
                  ^field      ^uploaded name
 ```
 
-Three normalisations happen because a path has to identify exactly one file:
+Three path normalizations happen because every path must unambiguously identify
+a single file within its form field:
 
-- **Duplicate names get a suffix.** A second file named `a.txt` in the same
-  field becomes `a (2).txt`, the third `a (3).txt`, before the extension.
-- **Unusable names are replaced.** A name that is not a valid path element,
-  such as `.` or `..`, becomes `unnamed`.
-- **There are no modification times.** Uploaded files carry none.
+- **Duplicate file names get a suffix.** A second file named `a.txt` in the
+  same field becomes `a (2).txt`, the third `a (3).txt`, before the extension.
+- **Unusable file names are replaced.** A filename that is not a valid path
+  element, such as `.` or `..`, becomes `unnamed`.
+- **Form field names are escaped.** Because `mime/multipart` does not restrict
+  field names, `%` becomes `%25`, `/` becomes `%2F`, and the names `.` and `..`
+  become `%2E` and `%2E%2E` so no field or filename can address uploads of
+  another field.
 
 A form field with an empty name has no directory name, so its uploads are not
 in the file system. `mime/multipart` already skips such fields when it parses a
-request, only a form passed to `multipartfs.New` can have them.
+request; only a form passed directly to `multipartfs.New` can have them.
 
-The file system is read-only and the uploaded files have the permissions
-`fs.AllRead`. A copy made with `fs.CopyFile` also gets the owner's write
-permission, so it can be changed. The file system provides `Exists` and
-`ReadAll` natively.
+The file system is read-only. Uploaded files carry **no modification times**
+and have permissions `fs.AllRead`; a copy made with `fs.CopyFile` also gets the
+owner's write permission so it can be edited. The file system provides `Exists`
+and `ReadAll` natively.
 
 ## Verification
 

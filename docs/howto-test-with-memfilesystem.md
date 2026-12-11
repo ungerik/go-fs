@@ -178,7 +178,7 @@ Limits worth knowing:
 
 - **The file system stores copies.** `NewMemFileSystem` and `AddMemFile` copy
   the data of the `MemFile` values, and `ReadAll` returns a copy, so
-  modifying a slice afterwards changes neither the file system nor fires a
+  modifying a slice afterwards neither changes the file system nor fires a
   watch event. Watch events come from the operations of the file system API.
 - **A `MemFile` is not copied.** `MemFile.ReadAll` returns `FileData`
   directly. Do not modify the returned slice unless you mean to modify the
@@ -219,5 +219,5 @@ global registry for the life of the process. Always use `t.Cleanup`.
 
 - [Getting started](tutorial-getting-started.md) — the `File` API used here
 - [Run the conformance suite](howto-run-the-conformance-suite.md) — testing a backend you wrote
-- [fstest reference](reference-fstest.md) — the mock file systems for testing dispatch behaviour
+- [fstest reference](reference-fstest.md) — the mock file systems for testing dispatch behavior
 - [Why File is a string](explanation-the-file-type.md) — why substitution is this cheap

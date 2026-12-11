@@ -36,16 +36,19 @@ Status codes are handled for you: `404` when the file does not exist or is a
 directory, `403` when reading it is not permitted, `500` for any other error.
 The error bodies are generic status texts, never the underlying error string.
 
-The content is streamed from `OpenReader`, never read into memory. A reader
-that can seek, like the `*os.File` of a local file, goes to `http.ServeContent`
-directly, so `net/http` sends a local file with `sendfile`. For a reader that
-can't seek the size and modification time come from `Stat`, so a `HEAD`
-request doesn't read the content unless it is needed to deduce the type.
-Such a reader serves one range at most: a request for several ranges gets the
-full content with status `200`, because each range before the previous one
-would read the file again from the start. If `Stat` reports no size, like for
-an HTTP URL without `Content-Length`, the content is streamed with status `200`
-and without `Content-Length`, ranges and conditional requests.
+Content is always streamed from `OpenReader`, never buffered into memory:
+
+- **Seekable readers** (such as `*os.File` on local disk) go straight to
+  `http.ServeContent`, so `net/http` serves local files with `sendfile`.
+- **Non-seekable readers** take size and modification time from `Stat`, so
+  `HEAD` requests avoid reading file content unless sniffing the `Content-Type`
+  requires it.
+- **Range requests on non-seekable readers** serve at most one range; requests
+  for multiple ranges receive the full body with status `200`, because jumping
+  backwards would require re-reading from the start.
+- **Unknown file size** (such as an HTTP URL without `Content-Length`) streams
+  with status `200` without `Content-Length`, range support, or conditional
+  requests.
 
 Both functions take a `fs.FileReader`, so an in-memory file works too:
 
@@ -65,7 +68,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-`r.Context()` is cancelled when the client disconnects, so a large read stops
+`r.Context()` is canceled when the client disconnects, so a large read stops
 instead of finishing into a dead socket.
 
 ## Serve a directory
@@ -97,9 +100,9 @@ http.Handle("/assets/", http.StripPrefix("/assets/", http.FileServer(http.FS(std
 ```
 
 `StdFS` implements `io/fs.FS`, `io/fs.SubFS`, `io/fs.StatFS`,
-`io/fs.ReadDirFS` and `io/fs.ReadFileFS`, so it also works with
-`html/template.ParseFS`, `iofs.WalkDir` and anything else that takes a standard
-library file system.
+`io/fs.ReadDirFS`, and `io/fs.ReadFileFS`, so it also works with
+`html/template.ParseFS`, `io/fs.WalkDir`, and anything else that takes a
+standard library file system.
 
 ## Map errors to status codes
 
@@ -111,41 +114,47 @@ serve them directly. This handler reads the file named in the request from a
 func handler(w http.ResponseWriter, r *http.Request) {
     data, err := fs.File("sub://data/").Join(r.PathValue("name")).ReadAll(r.Context())
     if err != nil {
-        var notExist fs.ErrDoesNotExist
-        if errors.As(err, &notExist) {
-            notExist.ServeHTTP(w, r) // 404
-            return
+        switch {
+        case errors.Is(err, os.ErrNotExist), errors.Is(err, fs.ErrIsDirectory{}):
+            http.NotFound(w, r) // 404
+        case errors.Is(err, os.ErrPermission):
+            http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden) // 403
+        default:
+            log.Printf("read %s: %v", r.PathValue("name"), err)
+            http.Error(w, "could not read file", http.StatusInternalServerError)
         }
-        var noPerm fs.ErrPermission
-        if errors.As(err, &noPerm) {
-            noPerm.ServeHTTP(w, r) // 403
-            return
-        }
-        log.Printf("read %s: %v", r.PathValue("name"), err)
-        http.Error(w, "could not read file", http.StatusInternalServerError)
         return
     }
-    w.Write(data)
+    _, _ = w.Write(data)
 }
 ```
+
+Checking `os.ErrNotExist` and `os.ErrPermission` with `errors.Is` works across
+every backend (including custom backends that wrap the standard sentinels
+directly, matching `fs.ServeFileHTTP`). If you specifically receive an
+`fs.ErrDoesNotExist` or `fs.ErrPermission`, both also implement `http.Handler`
+(`ServeHTTP`).
 
 Log the real error, send an abstract description. Never put the underlying
 error string in a 500 response — it leaks paths and internal structure.
 
-Don't join a name that comes from the client onto a local path: `Join` cleans
-the path, so `../../etc/passwd` below `/srv/data` is `/etc/passwd`. A
-`SubFileSystem` has the directory as its root, and `..` can't leave it, so
-serve such names from one, or from a `StdFS`. On Windows, over `fs.Local` both
-also reject the reserved device names, like `NUL` or `COM1`, and names with a
-colon, which Windows would open as a device or an alternate data stream; on
-every platform they reject names with a NUL byte:
+> [!WARNING]
+> **Prevent path traversal:** do not join a client-supplied name onto a local
+> path — `Join` cleans the path, so `../../etc/passwd` below `/srv/data`
+> resolves to `/etc/passwd`. Use a `SubFileSystem` or `StdFS` instead so `..`
+> cannot escape the root directory. On Windows over `fs.Local`, both also
+> reject reserved device names (`NUL`, `COM1`) and names containing a colon
+> (device or alternate data stream); on every platform they reject names with
+> a NUL byte. Note that both still follow symbolic links already present inside
+> the root directory (unlike `os.Root`), so do not store untrusted symlinks
+> inside a served directory.
 
 ```go
 err := fs.NewSubFileSystemAndRegister(fs.Local, "/srv/data", "data")
 if err != nil {
     return err
 }
-// paths under sub://data/ can't escape /srv/data
+// ".." under sub://data/ can't escape /srv/data (existing symlinks inside it are still followed)
 ```
 
 ## Serve embedded assets
@@ -159,6 +168,7 @@ if err != nil {
     return err
 }
 
+// embed.FS keeps the "templates/" prefix
 html, err := fs.File("stdfs://templates/templates/index.html").ReadAllString(ctx)
 ```
 
@@ -209,7 +219,7 @@ func downloadHandler(w http.ResponseWriter, r *http.Request) {
     }
     w.Header().Set("Content-Type", "application/zip")
     w.Header().Set("Content-Disposition", `attachment; filename="reports.zip"`)
-    w.Write(data)
+    _, _ = w.Write(data)
 }
 ```
 

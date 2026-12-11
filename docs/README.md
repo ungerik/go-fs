@@ -6,7 +6,7 @@ archives, embedded assets and memory.
 
 New here? Start with [Getting started](tutorial-getting-started.md).
 
-These documents are organised by what you are trying to do, following the
+These documents are organized by what you are trying to do, following the
 [Diátaxis](https://diataxis.fr) framework. The complete API reference is on
 [pkg.go.dev](https://pkg.go.dev/unger.software/go-fs).
 
@@ -43,24 +43,23 @@ cover what spans several types.
 
 | Document                                           | Contents                                           |
 | -------------------------------------------------- | -------------------------------------------------- |
-| [FileSystem interfaces](reference-filesystem-interfaces.md) | All 28 interfaces, every fallback, the backend support matrix |
+| [FileSystem interfaces](reference-filesystem-interfaces.md) | All 27 file system interfaces plus `WriteAborter`, every fallback, and the backend support matrix |
 | [Errors](reference-errors.md)                      | Every sentinel and typed error, and how to check it |
 | [fsimpl](reference-fsimpl.md)                      | Helpers for implementing a backend                 |
 | [fstest](reference-fstest.md)                      | The conformance suite and the mock file systems    |
 | [uuiddir](reference-uuiddir.md)                    | UUID-named directories without unbounded fan-out   |
 
-### Backend and package READMEs
+### Backend, CLI, and package READMEs
 
-Every module and every sub package that implements a `FileSystem` has a
-README of its own with its setup, its concept mapping and how to run its
-tests.
+Every backend module, file-system sub-package, the `gofs` CLI, and the `tools`
+module has a README of its own covering setup, behavior, and testing.
 
 | Document                                           | Contents                                           |
 | -------------------------------------------------- | -------------------------------------------------- |
 | [s3fs](../s3fs/README.md)                          | S3 credentials, settings for R2, B2, Wasabi, Spaces, GCS and Hetzner, concept mapping |
 | [azureblobfs](../azureblobfs/README.md)            | Azure credentials, blob name mapping, Azurite tests |
 | [sftpfs](../sftpfs/README.md)                      | Host keys, reconnects, shared connections          |
-| [ftpfs](../ftpfs/README.md)                        | FTPS TLS options, control connection behaviour     |
+| [ftpfs](../ftpfs/README.md)                        | FTPS TLS options, control connection behavior      |
 | [smbfs](../smbfs/README.md)                        | NTLM authentication, share paths, Samba tests      |
 | [webdavfs](../webdavfs/README.md)                  | Basic auth and bearer tokens, WebDAV method mapping |
 | [dropboxfs](../dropboxfs/README.md)                | Dropbox app setup, access token, manual test run   |
@@ -91,7 +90,7 @@ useful when something surprises you.
 | [README](../README.md)       | Overview and API tour                   |
 | [CHANGELOG](../CHANGELOG.md) | Release history                         |
 | [SECURITY](../SECURITY.md)   | Supported versions, reporting a vulnerability|
-| [TODOS](../TODOS.md)         | Open work for v1.0.0 and after          |
+| [TODOS](../TODOS.md)         | Open work after v1.0.0                  |
 | [AGENTS.md](../AGENTS.md)    | Repository conventions for contributors |
 | [CODING_STANDARDS](../CODING_STANDARDS.md) | Review rules for every diff |
 
@@ -100,6 +99,8 @@ useful when something surprises you.
 | I want to…                               | Go to                                              |
 | ---------------------------------------- | -------------------------------------------------- |
 | Read a file from S3                      | [Connect a remote backend](howto-connect-a-remote-backend.md) |
+| Read files from a git repository         | [gitfs](../gitfs/README.md)                        |
+| Copy or inspect files from the shell     | [gofs](../cmd/gofs/README.md)                      |
 | Stop my tests touching the disk          | [Test with MemFileSystem](howto-test-with-memfilesystem.md) |
 | Know why my write returned "read-only"   | [Errors](reference-errors.md)                      |
 | Know if a backend supports `Truncate`    | [FileSystem interfaces](reference-filesystem-interfaces.md) |

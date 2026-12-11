@@ -11,8 +11,8 @@ Backends differ enormously in what they can do natively.
 
 SFTP has real random access file handles, so `Truncate` is one call. S3 has
 none: an object is written whole, so truncating means download, cut, upload.
-Dropbox can hash server-side. WebDAV has a `COPY` verb. HTTP can do nothing but
-`GET`.
+Dropbox, S3, Azure Blob, and WebDAV can copy objects server-side. HTTP is
+read-only over `HEAD` and `GET`.
 
 Two obvious designs both fail:
 
@@ -54,7 +54,7 @@ func fsTruncate(ctx context.Context, fileSystem FileSystem, filePath string, siz
 }
 ```
 
-The caller sees one behaviour. The backend author writes one method only when
+The caller sees one behavior. The backend author writes one method only when
 they can beat the emulation.
 
 ```
@@ -90,6 +90,12 @@ emulation layered on top of it.
 Every optional interface resolves to one of three outcomes, and knowing which
 tells you what to expect from a backend that skips it.
 
+| Shape           | Interfaces                                                                                     | Behavior when not implemented |
+| --------------- | ---------------------------------------------------------------------------------------------- | ----------------------------- |
+| **Transparent** | `Exists`, `ReadAll`, `WriteAll`, `ListDirRecursive`, `MakeAllDirs`, `RemoveAll`, `CopyFile`, `Move`, path/hidden helpers | Same result, possibly slower (built from core primitives) |
+| **Buffered**    | `OpenReadWriter`, `OpenAppendWriter`, `Append` (without append writer), `Truncate`             | Same result, but the whole file passes through memory |
+| **Refused**     | `SetPermissions`, `User`/`SetUser`, `Group`/`SetGroup`, symbolic links, xattrs, `Watch`        | Returns `ErrUnsupported` wrapping `errors.ErrUnsupported` |
+
 **1. Transparent.** Same result, possibly slower. `Exists` becomes a `Stat`.
 `CopyFile` becomes a streamed read-write. `Move` becomes a copy followed by
 the removal of the source, which only happens after the copy succeeded. Most
@@ -97,15 +103,15 @@ interfaces are here.
 
 **2. Buffered.** Same result, but the whole file passes through memory.
 `OpenReadWriter` becomes `fsimpl.ReadWriteAllSeekCloser`, which reads the file
-on first use and writes it back on `Close`. `OpenAppendWriter` becomes an
-`fsimpl.FileBuffer` with the current content, seeked to the end and written
-back on `Close`. `Truncate` becomes read-modify-write. These buffers implement
-`fs.WriteAborter`, so a failed copy discards them instead of writing back
-partial data.
+on first use and writes it back on `Close` if modified. `OpenAppendWriter`
+becomes an `fsimpl.FileBuffer` with the current content, seeked to the end and
+written back on `Close`. `Truncate` becomes read-modify-write. These buffers
+implement `fs.WriteAborter`, so a failed copy discards them instead of writing
+back partial data.
 
-This is where the cost is real and worth knowing: random access on an S3 object
-buffers the whole object. Correct, and fine for a config file; not fine for a
-50 GB archive.
+This is where the cost is real and worth knowing: `OpenReadWriter` on WebDAV
+or `Truncate` on an S3 object buffers the whole file in memory. Correct, and
+fine for a config file; not fine for a 50 GB archive.
 
 **3. Refused.** Some things cannot be emulated at all, so they return
 `ErrUnsupported` wrapping `errors.ErrUnsupported`: `SetPermissions`, `User`,
@@ -126,7 +132,7 @@ reasons.
 Type assertion is checked by the compiler. If a backend declares
 `func (f *myFS) Truncate(path string, size int64) error` with the wrong
 signature, it simply does not satisfy `TruncateFileSystem` and takes the
-emulation — no silent misbehaviour. With a flag, the method would be found by
+emulation — no silent misbehavior. With a flag, the method would be found by
 name or not at all, and a signature mismatch becomes a runtime surprise.
 
 Interfaces also make the capability set open. A backend outside this repository
@@ -161,10 +167,10 @@ implementations against the same checks as the emulation.
 | Type assertion per operation              | Zero-cost dispatch                            |
 | Open capability set                       | A closed, exhaustively documented set         |
 
-The second row is the one that bites: `File.OpenReadWriter` on an S3 object
-compiles, runs, and quietly buffers 50 GB. The support matrix exists to make
-that predictable, and this is the honest cost of a uniform API over
-non-uniform backends.
+The second row is the one that bites: `File.Truncate` on an S3 object—or
+`File.OpenReadWriter` on WebDAV—compiles, runs, and quietly buffers 50 GB. The
+support matrix exists to make that predictable, and this is the honest cost of
+a uniform API over non-uniform backends.
 
 ## Alternatives considered
 
