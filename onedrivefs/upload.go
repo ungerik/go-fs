@@ -33,9 +33,9 @@ const (
 // It is only read.
 var octetStream = http.Header{"Content-Type": {"application/octet-stream"}}
 
-// WriteAll uploads data as the file, overwriting an existing one.
-// Data larger than 4 MiB is uploaded with an upload session.
-// A folder at filePath is an fs.ErrIsDirectory.
+// WriteAll uploads data to filePath, creating or replacing the file.
+// Payloads larger than 4 MiB use an upload session. Returns fs.ErrIsDirectory
+// if filePath is a folder.
 func (f *fileSystem) WriteAll(ctx context.Context, filePath string, data []byte, perm fs.Permissions) error {
 	if err := f.check(ctx); err != nil {
 		return err
@@ -53,10 +53,10 @@ func (f *fileSystem) WriteAll(ctx context.Context, filePath string, data []byte,
 	return f.uploadSession(ctx, p, int64(len(data)), bytes.NewReader(data))
 }
 
-// OpenWriter returns a writer that uploads the file, see uploadWriter.
-// The file is created or replaced when the writer is closed,
-// a folder at filePath is an fs.ErrIsDirectory then.
-// The writer implements fs.WriteAborter.
+// OpenWriter returns a writer that uploads to filePath on Close; see
+// uploadWriter. If filePath is a folder, Close returns fs.ErrIsDirectory
+// (and OpenWriter returns fs.ErrIsDirectory immediately for "/").
+// The returned writer implements fs.WriteAborter.
 func (f *fileSystem) OpenWriter(filePath string, perm fs.Permissions) (io.WriteCloser, error) {
 	if err := f.checkClosed(); err != nil {
 		return nil, err
@@ -151,16 +151,16 @@ func (f *fileSystem) wrapUploadErr(ctx context.Context, p string, err error) err
 	return f.wrapErr(p, err)
 }
 
-// uploadWriter is the writer of OpenWriter.
+// uploadWriter is the writer returned by OpenWriter.
 //
-// An upload session needs the size of the file before the first fragment.
-// So the writer buffers up to the size of a simple upload in memory and
-// uploads such a file with one request on Close. A larger file is written
-// to a temporary file of os.TempDir, which Close uploads with an upload
-// session and removes.
+// Because an upload session requires the total file size before the first
+// fragment, uploadWriter buffers up to maxSimpleUpload bytes in memory and
+// uploads small files in a single request on Close. Larger files are spooled
+// to a temporary file in os.TempDir, which Close uploads via an upload session
+// and removes.
 //
-// It implements fs.WriteAborter: Abort discards the data and removes
-// the temporary file, the file of the drive is not changed.
+// uploadWriter implements fs.WriteAborter: Abort discards buffered data and
+// removes any temporary file without modifying the drive.
 type uploadWriter struct {
 	f      *fileSystem
 	path   string // clean path of the file
@@ -180,7 +180,7 @@ func (w *uploadWriter) Write(p []byte) (int, error) {
 	if w.err != nil {
 		return 0, w.err
 	}
-	if w.spool == nil && len(w.buf)+len(p) <= w.f.maxSimple {
+	if w.spool == nil && len(p) <= w.f.maxSimple-len(w.buf) {
 		w.buf = append(w.buf, p...)
 		return len(p), nil
 	}
@@ -208,8 +208,8 @@ func (w *uploadWriter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// Close uploads the data and removes the temporary file.
-// Close is idempotent, it returns nil after Close or Abort.
+// Close uploads the buffered or spooled data and removes any temporary file.
+// Close is idempotent, returning nil after a prior Close or Abort.
 func (w *uploadWriter) Close() (err error) {
 	if w.closed {
 		return nil
@@ -233,8 +233,8 @@ func (w *uploadWriter) Close() (err error) {
 	return w.f.uploadSession(ctx, w.path, w.size, w.spool)
 }
 
-// Abort discards the written data without changing the file,
-// implementing fs.WriteAborter.
+// Abort discards written data and removes any temporary file without modifying
+// the drive, implementing fs.WriteAborter.
 func (w *uploadWriter) Abort() error {
 	w.closed = true
 	w.buf = nil

@@ -7,25 +7,23 @@ import (
 	"unger.software/go-fs"
 )
 
-// isConflict reports whether err is an error response of the
-// Graph API that means a name is already in use, also one of
-// the monitor of a copy, which has the code without the status.
+// isConflict reports whether err is a Graph API error indicating that a name
+// is already in use, including from a copy monitor (which reports the error
+// code without a 409 status).
 func isConflict(err error) bool {
 	e := apiErrorOf(err)
 	return e != nil && (e.StatusCode == http.StatusConflict || e.Code == "nameAlreadyExists")
 }
 
-// wrapErr converts error responses of the Graph API about the clean
-// path p to the fs error types:
-//   - 404 Not Found to fs.ErrDoesNotExist,
-//   - 403 Forbidden to fs.ErrPermission, joined with err,
-//     whose message tells which permission is missing,
-//   - a name conflict to fs.ErrAlreadyExists.
+// wrapErr translates Graph API error responses for clean path p into go-fs
+// error types:
+//   - 404 Not Found -> fs.ErrDoesNotExist,
+//   - 403 Forbidden -> fs.ErrPermission joined with err (preserving Graph's reason),
+//   - name conflict -> fs.ErrAlreadyExists.
 //
-// All other errors, including transport errors, an expired access
-// token, throttling and the responses of the pre-authenticated URLs
-// of upload sessions and copy monitors, are returned unchanged,
-// so they are never mistaken for a missing file.
+// Other errors—including transport errors, expired tokens, throttling, and
+// responses from pre-authenticated upload-session or copy-monitor URLs—are
+// returned unchanged so they are never mistaken for a missing file.
 func (f *fileSystem) wrapErr(p string, err error) error {
 	switch e := apiErrorOf(err); {
 	case e == nil, e.preAuthenticated:

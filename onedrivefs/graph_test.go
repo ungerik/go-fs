@@ -83,15 +83,18 @@ func TestRetry(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, statusOf(err))
 	assert.Equal(t, calls+1, g.callCount("GetItem"))
 
-	// The end of the context ends the wait for a long Retry-After
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-	defer cancel()
-	g.setFailNext("ListChildren", fakeFailure{status: http.StatusTooManyRequests, retryAfter: "60"})
-	start := time.Now()
-	err = f.ListDir(ctx, "/", nil, func(*fs.FileInfo) error { return nil })
-	assert.ErrorIs(t, err, context.DeadlineExceeded)
-	assert.Less(t, time.Since(start), 5*time.Second, "the wait must end with the context, not after Retry-After")
-	assert.Equal(t, 1, g.callCount("ListChildren"))
+	// The end of the context ends the wait for a long or overflowing Retry-After
+	for _, retryAfter := range []string{"60", "99999999999999"} {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		g.setFailNext("ListChildren", fakeFailure{status: http.StatusTooManyRequests, retryAfter: retryAfter})
+		calls := g.callCount("ListChildren")
+		start := time.Now()
+		err = f.ListDir(ctx, "/", nil, func(*fs.FileInfo) error { return nil })
+		cancel()
+		assert.ErrorIs(t, err, context.DeadlineExceeded, "Retry-After=%s", retryAfter)
+		assert.Less(t, time.Since(start), 5*time.Second, "the wait must end with the context, not after Retry-After=%s", retryAfter)
+		assert.Equal(t, calls+1, g.callCount("ListChildren"), "Retry-After=%s must not overflow into an immediate retry", retryAfter)
+	}
 }
 
 // TestTokenSourceError checks that a failing token source fails the

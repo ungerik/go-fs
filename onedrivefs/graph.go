@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -62,36 +63,40 @@ func (item *driveItem) modified() time.Time {
 	return item.LastModified
 }
 
-// APIError is an error response of the Microsoft Graph API,
-// or of a pre-authenticated URL of a download, an upload session
-// or a copy monitor.
+// APIError is an error response from the Microsoft Graph API or from a
+// pre-authenticated download, upload-session, or copy-monitor URL.
 //
-// The errors of the file system methods wrap it if the response doesn't
-// translate to one of the error types of go-fs, like for an expired
-// access token (401), a missing permission of the app (403 accessDenied
-// is an fs.ErrPermission), or throttling that outlasted the retries (429).
+// File system methods return or wrap APIError whenever an HTTP error does not
+// translate exclusively to a go-fs error—for example, an expired access token
+// (401), a missing permission (403, joined with [fs.ErrPermission] so both
+// errors.Is(err, os.ErrPermission) and errors.As match), or throttling that
+// outlasted the retries (429).
 type APIError struct {
-	// Method and URL of the request. The URL of a pre-authenticated
-	// request has only the scheme and host, because the rest of it
-	// grants access to the file.
-	Method, URL string
+	// Method is the HTTP method of the request.
+	Method string
+
+	// URL is the request URL. For pre-authenticated URLs, only the scheme and
+	// host ("scheme://host/...") are included because the path and query grant
+	// access to the file.
+	URL string
 
 	// StatusCode is the HTTP status code of the response.
 	StatusCode int
 
-	// Code is the error code of the response, like "itemNotFound",
-	// "nameAlreadyExists" or "resourceModified", empty if the body
-	// had no Graph error.
+	// Code is the Graph error code (such as "itemNotFound", "nameAlreadyExists",
+	// or "resourceModified"), or empty if the response body had no Graph error.
 	Code string
 
-	// Message is the error message of the response.
+	// Message is the error message from the response.
 	Message string
 
-	// preAuthenticated marks the response of a pre-authenticated URL,
-	// whose status is about the session or monitor, not about a path
+	// preAuthenticated marks responses from pre-authenticated URLs, whose
+	// status applies to the session or monitor rather than a drive path.
 	preAuthenticated bool
 }
 
+// Error formats the HTTP method, redacted URL, status code, and any Graph
+// error code and message.
 func (e *APIError) Error() string {
 	msg := fmt.Sprintf("onedrivefs: %s %s: %d %s", e.Method, e.URL, e.StatusCode, http.StatusText(e.StatusCode))
 	if e.Code != "" {
@@ -162,9 +167,7 @@ func (f *fileSystem) do(ctx context.Context, method, rawURL string, header http.
 			}
 			return nil, fmt.Errorf("onedrivefs: %s %s: %w", method, errURL, err)
 		}
-		for name, values := range header {
-			req.Header[name] = values
-		}
+		maps.Copy(req.Header, header)
 		if auth {
 			token, err := f.tokens.Token()
 			if err != nil {
@@ -190,7 +193,7 @@ func (f *fileSystem) do(ctx context.Context, method, rawURL string, header http.
 		}
 		delay := f.retryDelay << attempt
 		if seconds, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && seconds >= 0 {
-			delay = time.Duration(seconds) * time.Second
+			delay = time.Duration(min(seconds, int(maxRetryDelay/time.Second))) * time.Second
 		}
 		timer := time.NewTimer(min(delay, maxRetryDelay))
 		select {

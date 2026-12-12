@@ -869,29 +869,30 @@ Application certificate
 
 ### Verify onedrivefs against a real drive
 
-**What:** Run the onedrivefs tests with `ONEDRIVE_ACCESS_TOKEN` set, against
-OneDrive Personal, OneDrive for Business and a SharePoint document library.
+**What:** Run the `onedrivefs` live tests with `ONEDRIVE_ACCESS_TOKEN` set
+against OneDrive Personal, OneDrive for Business, and a SharePoint document
+library.
 
-**Why:** The backend was written against the Graph documentation and an
-offline fake (`onedrivefs/fakegraph_test.go`); the real API has not
-answered it yet.
+**Why:** The backend was written against the Graph API documentation and an
+offline fake (`onedrivefs/fakegraph_test.go`); it has not been verified against
+the live Graph API yet.
 
-**Context:** Check the behaviours the fake assumes: whether a PUT of
-`/content` and `createUploadSession` create missing parent folders, and the
-status of an upload onto a folder and below a file (the fake answers 409
-and 400; `wrapUploadErr` asks for the items to tell); the answer to a GET of
-`/content` of a folder (404 in the fake) and of `/children` of a file; that
-a `PATCH` move and a `POST /copy` without `@microsoft.graph.conflictBehavior`
-fail on an existing name (409, or a failed monitor with `nameAlreadyExists`)
-instead of renaming, also on OneDrive Personal, where Graph ignores the
-parameter for copies; whether a case-only rename is a conflict; that the
-monitor URL of a copy needs no token and how it reports completion (200
-`completed` or 303); that the eTag of a folder changes when a child is added,
-which would make `Remove` of an empty folder race-free; the escaping of names
-with `#`, `%`, `+`, `'` and non-ASCII characters in the path-based
-addressing; whether Unicode normalization variants of a name address the
-same item (the `OtherNormalization` alias of the conformance suite); and the
-names `ValidateName` rejects, like `nul.txt` and names ending with a dot.
+**Context:** Check the behaviors the fake assumes: whether `PUT /content` and
+`createUploadSession` create missing parent folders, and the HTTP status codes
+returned when uploading onto a folder or below a file (the fake returns 409
+and 400; `wrapUploadErr` inspects the items to distinguish them); the responses
+to `GET /content` on a folder (404 in the fake) and `GET /children` on a file;
+whether `PATCH` moves and `POST /copy` without `@microsoft.graph.conflictBehavior`
+fail on an existing name (409, or a failed copy monitor with `nameAlreadyExists`)
+instead of auto-renaming—including on OneDrive Personal, where Graph ignores
+that parameter for copies; whether a case-only rename triggers a conflict;
+whether copy monitor URLs require no token and how they report completion (200
+`completed` vs 303); whether a folder's ETag changes when a child is added
+(which would make `Remove` on an empty folder race-free); escaping of names
+with `#`, `%`, `+`, `'`, and non-ASCII characters in path-based addressing;
+whether Unicode normalization variants address the same item (the
+`OtherNormalization` alias in the conformance suite); and the exact names
+`ValidateName` rejects, such as `nul.txt` and names ending with a dot.
 
 **Effort:** S
 **Priority:** P1
@@ -902,16 +903,16 @@ names `ValidateName` rejects, like `nul.txt` and names ending with a dot.
 **What:** An optional metadata cache like `dropboxfs.Options.CacheTimeout`,
 and `Watch` over delta queries.
 
-**Why:** Every `Stat` and listing of onedrivefs asks the server, and
-`File.Exists`, copies and moves call `Stat` often. Graph throttles busy apps
-with 429.
+**Why:** Every `Stat` and listing in `onedrivefs` queries the server, and
+`File.Exists`, copies, and moves call `Stat` frequently. Graph throttles busy
+apps with 429.
 
-**Context:** The first version has no cache on purpose: the write paths
-check items on the server before they delete anything. A cache keyed by the
-lower case path must be invalidated by every write, like the one of
-dropboxfs. Delta queries (`/drives/{id}/root/delta`) report the changes
-since a token; Business drives support them only on the root, so `Watch`
-would filter one feed for all watches.
+**Context:** The first version omits a cache on purpose: write paths check
+items on the server before deleting anything. A cache keyed by lowercased path
+must be invalidated on every write, as in `dropboxfs`. Delta queries
+(`/drives/{id}/root/delta`) report changes since a token; Business drives
+support them only at the root, so `Watch` would filter a single feed across
+all active watches.
 
 **Effort:** M
 **Priority:** P3

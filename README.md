@@ -145,6 +145,7 @@ across backends — before writing anything wherever possible:
   only to its upper layer.
 - **Protocol injection and credential leaks are blocked.** `ftpfs` rejects CR,
   LF, and NUL; `sftpfs` and `tarfs.Writer` reject NUL directly (and `webdavfs`,
+  LF, and NUL; `sftpfs` and `tarfs.Writer` reject NUL directly (and `webdavfs`,
   `dropboxfs`, and `onedrivefs` reject NUL in `ValidateName`); `ftpfs`,
   `sftpfs`, and `webdavfs` reject backslashes by default, `smbfs` and
   `onedrivefs` always, and `dropboxfs` in `ValidateName`. `sftpfs`, `ftpfs`, and `smbfs`
@@ -153,8 +154,8 @@ across backends — before writing anything wherever possible:
   redirects by default, and credentials/SAS tokens are redacted from errors
   across `fs.Invalid`, `httpfs`, `sftpfs`, `ftpfs`, `smbfs`, `webdavfs`,
   `gitfs`, `azureblobfs`, and `s3fs`. `onedrivefs` sends its access token only
-  to the Graph API and keeps the pre-authenticated download and upload URLs out
-  of errors.
+  to the Graph API and keeps pre-authenticated download, upload-session, and
+  copy-monitor URLs out of errors.
 
 See [Copy, move and compare](docs/howto-copy-move-and-compare.md),
 [Work with archives](docs/howto-work-with-archives.md),
@@ -212,7 +213,7 @@ require an explicit ID).
 
 [gofs](cmd/gofs/README.md) brings `ls`, `stat`, `cat`, `put`, `cp`, `mv`, `rm`,
 `mkdir`, `touch`, `hash`, and `cmp` to local files and every remote file system
-of go-fs except `gitfs`, and copies between them. It authenticates using
+of go-fs except `gitfs` and `onedrivefs`, and copies between them. It authenticates using
 environment variables as well as existing `ssh`, AWS CLI, and `az login`
 credentials:
 

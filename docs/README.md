@@ -26,7 +26,7 @@ You know the basics and want to get something done.
 
 | Document                                           | Task                                               |
 | -------------------------------------------------- | -------------------------------------------------- |
-| [Connect a remote backend](howto-connect-a-remote-backend.md) | Dial S3, SFTP, FTP, SMB, WebDAV, Azure, Dropbox or OneDrive, open a git repository |
+| [Connect a remote backend](howto-connect-a-remote-backend.md) | Dial S3, SFTP, FTP, SMB, WebDAV, Azure, Dropbox, or OneDrive; open a git repository |
 | [Test with MemFileSystem](howto-test-with-memfilesystem.md) | Make code that touches files testable without the disk |
 | [Serve files over HTTP](howto-serve-files-over-http.md) | Single files, directories, embedded assets, range requests |
 | [Handle form uploads](howto-handle-form-uploads.md) | Treat multipart uploads as regular files           |
@@ -63,8 +63,8 @@ module has a README of its own covering setup, behavior, and testing.
 | [smbfs](../smbfs/README.md)                        | NTLM authentication, share paths, Samba tests      |
 | [webdavfs](../webdavfs/README.md)                  | Basic auth and bearer tokens, WebDAV method mapping |
 | [dropboxfs](../dropboxfs/README.md)                | Dropbox app setup, access token, manual test run   |
-| [gitfs](../gitfs/README.md)                        | Git repositories over HTTPS, refs, GitHub shortcuts, request counts |
 | [onedrivefs](../onedrivefs/README.md)              | Entra ID tokens, drive paths, concept mapping, manual test run |
+| [gitfs](../gitfs/README.md)                        | Git repositories over HTTPS, refs, GitHub shortcuts, request counts |
 | [httpfs](../httpfs/README.md)                      | Reading HTTP URLs as files, clients per URL prefix |
 | [zipfs](../zipfs/README.md)                        | Reading and writing ZIP archives                   |
 | [tarfs](../tarfs/README.md)                        | Reading and writing tar, .tar.gz and .tgz archives |

@@ -11,11 +11,11 @@ import (
 	"unger.software/go-fs/onedrivefs"
 )
 
-// ExampleNew connects to the default document library of a SharePoint
-// site with the client credentials of an app of Microsoft Entra ID
-// and registers it, so that its files can also be used by URI.
+// ExampleNew connects to a SharePoint site's default document library using a
+// Microsoft Entra ID app's client credentials and registers it so its files can
+// also be addressed by URI.
 //
-// The example is compiled but not run, because it needs an app.
+// The example is compiled but not executed because it requires Entra ID credentials.
 func ExampleNew() {
 	ctx := context.Background()
 
@@ -30,12 +30,13 @@ func ExampleNew() {
 	if err != nil {
 		panic(err)
 	}
+	defer oneDriveFS.Close() // also unregisters it
+
 	if err := fs.Register(oneDriveFS); err != nil {
 		panic(err)
 	}
-	defer oneDriveFS.Close() // also unregisters it
 
-	// onedrive://<drive id>/Invoices/2026/invoice-001.pdf
+	// onedrive://<drive ID>/Invoices/2026/invoice-001.pdf
 	invoice := oneDriveFS.RootDir().Join("Invoices", "2026", "invoice-001.pdf")
 	data, err := invoice.ReadAll(ctx)
 	if err != nil {

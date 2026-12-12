@@ -1,26 +1,25 @@
-// Package onedrivefs implements a go-fs file system for a drive of
-// Microsoft OneDrive or SharePoint over the Microsoft Graph API.
+// Package onedrivefs implements a go-fs file system for Microsoft OneDrive
+// (Personal and Business) and SharePoint document libraries over the Microsoft
+// Graph API.
 //
-// One file system covers one drive: the OneDrive of a user (OneDrive
-// Personal or OneDrive for Business) or a document library of
-// a SharePoint site, which Graph serves with the same driveItem API.
-// The file system is identified by the drive id, which New fetches,
-// so the same drive always gets the same prefix "onedrive://<drive id>".
+// One file system covers one drive—a user's OneDrive or a SharePoint document
+// library, both served by Graph's driveItem API. [New] fetches the drive ID, so
+// the same drive always receives the same URI prefix "onedrive://<drive ID>".
 //
-// The file system adds the access token of an oauth2.TokenSource to the
-// requests of the Graph API and never to the pre-authenticated URLs that
-// Graph returns for downloads, upload sessions and copies.
+// The file system attaches the bearer token from an [oauth2.TokenSource] only
+// to Microsoft Graph API requests, never to the pre-authenticated URLs that
+// Graph returns for downloads, upload sessions, and copy monitors.
 //
-// OneDrive and SharePoint names are case-insensitive: "/Docs/a.txt" and
-// "/docs/A.TXT" are the same file. FileInfos have the names in the case
-// the server reports, usually the one they were created with.
+// OneDrive and SharePoint paths are case-insensitive: "/Docs/a.txt" and
+// "/docs/A.TXT" refer to the same file. FileInfo values report names in the
+// casing returned by the server (typically the creation casing).
 //
-// Files of up to 4 MiB are uploaded with one request, larger ones with an
-// upload session in fragments of 10 MiB. An upload session needs the size
-// of the file before the first fragment, so a writer from OpenWriter keeps
-// up to 4 MiB in memory and writes a larger file to a temporary file of
-// os.TempDir before it uploads it in Close. WriteAll knows the size and
-// uploads directly.
+// Files up to 4 MiB upload in a single request; larger files use an upload
+// session in 10 MiB fragments. Because upload sessions require the total size
+// before the first fragment, writers from OpenWriter buffer up to 4 MiB in
+// memory and spool larger files to a temporary file in [os.TempDir], uploading
+// and removing it on Close. WriteAll knows the size upfront and uploads
+// directly.
 package onedrivefs
 
 import (
@@ -47,30 +46,29 @@ import (
 )
 
 const (
-	// Prefix of OneDrive file system URIs, followed by the drive id
+	// Prefix is the URI prefix of OneDrive file systems, followed by the drive ID.
 	Prefix = "onedrive://"
 
-	// Separator used in OneDrive file system paths
+	// Separator is the path separator used in OneDrive file system paths.
 	Separator = "/"
 
-	// DefaultGraphURL is the base URL of the Microsoft Graph API
-	// of the global Microsoft cloud, see Options.GraphURL.
+	// DefaultGraphURL is the base URL of the Microsoft Graph API for the
+	// global Microsoft cloud; see Options.GraphURL.
 	DefaultGraphURL = "https://graph.microsoft.com/v1.0"
 
-	// DefaultPermissions reported for OneDrive files
+	// DefaultPermissions is the permission mask reported for OneDrive files.
 	DefaultPermissions = fs.UserAndGroupReadWrite
 
-	// DefaultDirPermissions reported for OneDrive folders
+	// DefaultDirPermissions is the permission mask reported for OneDrive folders.
 	DefaultDirPermissions = fs.UserAndGroupReadWrite | fs.AllExecute
 
-	// copyPollDelay is the first wait before the monitor of a server-side
-	// copy is asked again, doubled after every answer up to maxCopyPollDelay.
+	// copyPollDelay is the initial wait before polling a server-side copy
+	// monitor again, doubled after each poll up to maxCopyPollDelay.
 	copyPollDelay    = 100 * time.Millisecond
 	maxCopyPollDelay = 2 * time.Second
 
-	// retryDelay is the first wait before a request that was answered
-	// with 429 or 503 without a Retry-After header is repeated,
-	// doubled after every attempt.
+	// retryDelay is the initial wait before retrying a request that returned
+	// 429 or 503 without a Retry-After header, doubled after each attempt.
 	retryDelay = time.Second
 )
 
@@ -86,20 +84,22 @@ var (
 	_ fs.MoveFileSystem         = new(fileSystem)
 )
 
-// Options for a OneDrive file system. A nil *Options uses the defaults.
+// Options configures a OneDrive file system. A nil *Options uses the defaults.
 type Options struct {
-	// HTTPClient sends all requests, http.DefaultClient if nil.
+	// HTTPClient sends all requests; http.DefaultClient is used when nil.
 	//
-	// It must not authenticate the requests itself, like the client of an
-	// oauth2.Config does: the file system adds the access token only to
-	// the requests of the Graph API. The pre-authenticated URLs of upload
-	// sessions reject requests with a token, and the URLs of downloads and
-	// copy monitors are on other hosts that must not get it.
-	// The file system doesn't follow redirects with the client.
+	// The client must not authenticate requests itself (such as one returned
+	// by oauth2.Config.Client): the file system attaches the access token only
+	// to Microsoft Graph API requests. Pre-authenticated upload-session URLs
+	// reject requests with an Authorization header, and download and copy
+	// monitor URLs live on other hosts that must not receive the token.
+	//
+	// The file system copies the client without modifying it and disables
+	// automatic redirect following so redirects are handled safely.
 	HTTPClient *http.Client
 
-	// GraphURL is the base URL of the Graph API, DefaultGraphURL if empty.
-	// The national clouds have their own, like
+	// GraphURL is the base URL of the Microsoft Graph API; DefaultGraphURL is
+	// used when empty. National clouds use their own endpoints, such as
 	// "https://graph.microsoft.us/v1.0" for US Government L4 or
 	// "https://microsoftgraph.chinacloudapi.cn/v1.0" for China.
 	GraphURL string
@@ -123,21 +123,20 @@ type fileSystem struct {
 	closed atomic.Bool
 }
 
-// New fetches the drive and returns a file system with the prefix
-// "onedrive://<drive id>" for it, without registering it.
-// ctx is used for the request of the drive.
+// New fetches the drive metadata and returns a file system with the prefix
+// "onedrive://<drive ID>" without registering it. ctx is used for the initial
+// drive lookup.
 //
-// drive is a drive id or the Graph API path of a drive resource:
-//   - "me/drive" for the OneDrive of the signed-in user
-//     (delegated access tokens only),
-//   - "users/<user id or principal name>/drive" for the OneDrive of a user,
-//   - "sites/<site id>/drive" for the default document library of
-//     a SharePoint site, "drives/<drive id>" for any library,
-//   - "groups/<group id>/drive" for the library of a Microsoft 365 group.
+// drive is either a drive ID or the Graph API path of a drive resource:
+//   - "me/drive" for the signed-in user's OneDrive (delegated tokens only),
+//   - "users/<user ID or principal name>/drive" for a user's OneDrive,
+//   - "sites/<site ID>/drive" for a SharePoint site's default document library,
+//   - "groups/<group ID>/drive" for a Microsoft 365 group's document library,
+//   - "<drive ID>" or "drives/<drive ID>" for any drive by ID.
 //
-// tokens returns the access tokens for the Graph API, for example
-// the TokenSource of a golang.org/x/oauth2/clientcredentials Config
-// for an app of Microsoft Entra ID, see the README.
+// tokens supplies bearer tokens for the Graph API—for example, from a
+// golang.org/x/oauth2/clientcredentials.Config for a Microsoft Entra ID app.
+// See the package README for app and delegated user token setup.
 func New(ctx context.Context, drive string, tokens oauth2.TokenSource, opts *Options) (fs.FileSystem, error) {
 	if tokens == nil {
 		return nil, errors.New("onedrivefs: no token source")
@@ -167,12 +166,15 @@ func New(ctx context.Context, drive string, tokens oauth2.TokenSource, opts *Opt
 	return newFileSystem(d.ID, tokens, opts), nil
 }
 
-// NewAndRegister creates a file system for the drive like New and
-// registers it, so that fs.File values with its prefix
-// "onedrive://<drive id>" work. It is meant for callers that know the
-// drive id and work with URIs; fs.GetFileSystem returns the file system
-// for the prefix, closing it unregisters it again. Use New and
-// fs.Register to get the file system and its prefix.
+// NewAndRegister creates a file system for the drive like [New] and registers
+// it under "onedrive://<drive ID>", returning an error wrapping
+// [fs.ErrAlreadyRegistered] if another file system is already registered for
+// that drive.
+//
+// It is intended for callers that already know the drive ID and address files
+// by URI; [fs.GetFileSystem] returns the registered file system, and closing it
+// unregisters it. Use [New] with [fs.Register] when you need the file system
+// value or its discovered prefix.
 func NewAndRegister(ctx context.Context, drive string, tokens oauth2.TokenSource, opts *Options) error {
 	odfs, err := New(ctx, drive, tokens, opts)
 	if err != nil {
@@ -233,25 +235,26 @@ func (f *fileSystem) check(ctx context.Context) error {
 ///////////////////////////////////////////////////////////////////////////////
 // Metadata
 
+// ReadableWritable returns true for both readable and writable.
+// Actual access still depends on the permissions granted to the token.
 func (f *fileSystem) ReadableWritable() (readable, writable bool) {
 	return true, true
 }
 
-// ValidateName implements fs.ValidateNameFileSystem: a name is an error
-// wrapping os.ErrInvalid if OneDrive or SharePoint doesn't store it,
-// so a copy or move into the drive fails before it writes anything:
-//   - a name that is not valid UTF-8, whose bytes the JSON of the API
-//     would replace, so the file would get another name,
-//   - a name with a control character or one of the characters
-//     " * : < > ? \ |,
-//   - a name that begins or ends with a space or ends with a dot,
-//   - the names .lock and desktop.ini, a name that begins with ~$
-//     or contains _vti_, and the device names of Windows like CON, NUL
-//     or COM1, also in other cases and with an extension like "nul.txt".
+// ValidateName implements fs.ValidateNameFileSystem, returning an error
+// wrapping os.ErrInvalid for names OneDrive and SharePoint do not allow so a
+// copy or move into the drive fails before writing anything:
+//   - invalid UTF-8 (whose bytes JSON encoding would replace),
+//   - ASCII control characters (0x00–0x1F, 0x7F) or any of " * : < > ? \ |,
+//   - leading or trailing spaces, or a trailing dot,
+//   - reserved names: .lock, desktop.ini, names starting with ~$, names
+//     containing _vti_, and Windows device names (CON, PRN, AUX, NUL,
+//     COM0–COM9, LPT0–LPT9) in any case, with or without an extension
+//     (such as "nul.txt") or spaces before the dot.
 //
-// The name "forms" is reserved only in the root folder of a SharePoint
-// library, which ValidateName can't tell, so it is accepted.
-// Existing files are read with every name.
+// "forms" is reserved only in the root folder of a SharePoint library, which
+// ValidateName cannot detect from a single segment, so it is accepted.
+// Existing files can still be read regardless of name.
 func (f *fileSystem) ValidateName(name string) error {
 	base, _, _ := strings.Cut(name, ".")
 	lower := strings.ToLower(name)
@@ -273,29 +276,31 @@ func (f *fileSystem) ValidateName(name string) error {
 	return fmt.Errorf("%w: onedrivefs name %.200q %s", os.ErrInvalid, name, reason)
 }
 
-// windowsDeviceNames are the device names of Windows,
-// which OneDrive and SharePoint reserve, see ValidateName.
+// windowsDeviceNames are Windows device names reserved by OneDrive and
+// SharePoint; see ValidateName.
 var windowsDeviceNames = []string{
 	"CON", "PRN", "AUX", "NUL",
 	"COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
 	"LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 }
 
+// RootDir returns the drive root directory ("onedrive://<drive ID>/").
 func (f *fileSystem) RootDir() fs.File {
 	return fs.File(f.URIPrefix + Separator)
 }
 
-// ID returns the drive id.
+// ID returns the drive ID.
 func (f *fileSystem) ID() string {
 	return f.driveID
 }
 
+// Name returns "OneDrive".
 func (f *fileSystem) Name() string {
 	return "OneDrive"
 }
 
-// String returns the name and the prefix,
-// which contains no secret, only the drive id.
+// String returns the name and prefix, which contain only the drive ID
+// and no secrets.
 func (f *fileSystem) String() string {
 	return f.Name() + " " + f.Prefix()
 }
@@ -349,10 +354,10 @@ func (f *fileSystem) rootInfo() *fs.FileInfo {
 	}
 }
 
-// fileInfo returns the FileInfo of item at the clean path p,
-// with the name in the case of the item.
-// An item that is neither a file nor has children, like a shortcut
-// to a folder shared from another drive, is neither IsRegular nor IsDir.
+// fileInfo converts item at clean path p into a FileInfo, preserving the
+// server's name casing. An item that is neither a file nor a container
+// (such as a shortcut to a folder shared from another drive) has both
+// IsRegular and IsDir set to false.
 func (f *fileSystem) fileInfo(p string, item *driveItem) *fs.FileInfo {
 	if p == "/" {
 		return f.rootInfo()
@@ -417,7 +422,8 @@ func (f *fileSystem) ancestorErr(ctx context.Context, p string, mustExist bool) 
 	return nil
 }
 
-// Stat returns the FileInfo of filePath from the server.
+// Stat returns the FileInfo for filePath from the server.
+// The root directory "/" is reported without a network request.
 func (f *fileSystem) Stat(filePath string) (*fs.FileInfo, error) {
 	if err := f.checkClosed(); err != nil {
 		return nil, err
@@ -436,8 +442,9 @@ func (f *fileSystem) Stat(filePath string) (*fs.FileInfo, error) {
 	return f.fileInfo(p, item), nil
 }
 
-// ListDir lists the children of a folder, page by page.
-// A file at dirPath is an fs.ErrIsNotDirectory.
+// ListDir lists the children of dirPath page by page, calling callback for
+// each entry matching patterns. Returns fs.ErrIsNotDirectory if dirPath is a
+// regular file.
 func (f *fileSystem) ListDir(ctx context.Context, dirPath string, patterns []string, callback func(*fs.FileInfo) error) error {
 	if err := f.check(ctx); err != nil {
 		return err
@@ -495,8 +502,8 @@ func (f *fileSystem) ListDir(ctx context.Context, dirPath string, patterns []str
 ///////////////////////////////////////////////////////////////////////////////
 // Reading
 
-// OpenReader streams the download of the file from the pre-authenticated
-// URL that Graph redirects to. A folder is an fs.ErrIsDirectory.
+// OpenReader streams the file content from the pre-authenticated download URL
+// returned by Graph. Returns fs.ErrIsDirectory if filePath is a folder.
 func (f *fileSystem) OpenReader(filePath string) (io.ReadCloser, error) {
 	if err := f.checkClosed(); err != nil {
 		return nil, err
@@ -541,9 +548,9 @@ func (f *fileSystem) OpenReader(filePath string) (io.ReadCloser, error) {
 ///////////////////////////////////////////////////////////////////////////////
 // Writing
 
-// MakeDir creates a folder. It returns an error wrapping os.ErrExist
-// if the path already exists and an fs.ErrDoesNotExist for a missing
-// parent folder.
+// MakeDir creates a single folder at dirPath without creating missing parent
+// folders. Returns an error wrapping os.ErrExist if dirPath already exists
+// and fs.ErrDoesNotExist if the parent folder is missing.
 func (f *fileSystem) MakeDir(dirPath string, perm fs.Permissions) error {
 	if err := f.checkClosed(); err != nil {
 		return err
@@ -578,10 +585,9 @@ func (f *fileSystem) MakeDir(dirPath string, perm fs.Permissions) error {
 	return f.wrapErr(p, err)
 }
 
-// Touch creates an empty file at filePath if it doesn't exist,
-// or sets the modification time of an existing file or folder to now.
-// The modification time is the one of the fileSystemInfo of the item,
-// which FileInfo.Modified reports.
+// Touch creates an empty file at filePath if it does not exist, or updates
+// fileSystemInfo.lastModifiedDateTime on an existing file or folder to now
+// (which FileInfo.Modified reports).
 func (f *fileSystem) Touch(filePath string, perm fs.Permissions) error {
 	if err := f.checkClosed(); err != nil {
 		return err
@@ -610,15 +616,15 @@ func (f *fileSystem) Touch(filePath string, perm fs.Permissions) error {
 	return f.wrapUploadErr(ctx, p, err)
 }
 
-// Remove deletes a file or an empty folder.
-// It returns an error wrapping os.ErrNotExist for a missing path
-// and an fs.ErrDirectoryNotEmpty for a folder with content.
+// Remove deletes a file or an empty folder, returning an error wrapping
+// os.ErrNotExist for a missing path and fs.ErrDirectoryNotEmpty for a
+// non-empty folder or OneNote notebook.
 //
-// The Graph API deletes folders recursively, so the type and the number
-// of children are checked first, and only the checked version (eTag)
-// of the item is deleted. A folder could still get content between the
-// check and the deletion, if that doesn't change its eTag, which is then
-// deleted with it. Deleted items go to the recycle bin of the drive.
+// Because the Graph API deletes folders recursively, Remove checks the item
+// type and child count first and deletes only the checked version (ETag). If
+// content is added to an empty folder between the check and deletion without
+// changing the folder's ETag, that content is deleted with it. Deleted items
+// go to the drive's recycle bin.
 func (f *fileSystem) Remove(filePath string) error {
 	if err := f.checkClosed(); err != nil {
 		return err
@@ -659,8 +665,9 @@ func (f *fileSystem) deleteItem(ctx context.Context, p, eTag string) error {
 	return resp.Body.Close()
 }
 
-// RemoveAll deletes a file or a folder with all its content
-// with one request. A missing path is not an error.
+// RemoveAll deletes a file or a folder and all of its contents in one
+// request. A missing path is not an error; removing the root directory "/"
+// returns an error wrapping os.ErrInvalid.
 func (f *fileSystem) RemoveAll(ctx context.Context, filePath string) error {
 	if err := f.check(ctx); err != nil {
 		return err
@@ -682,11 +689,10 @@ func (f *fileSystem) RemoveAll(ctx context.Context, filePath string) error {
 	return resp.Body.Close()
 }
 
-// CopyFile copies a file server-side and waits for the copy to complete.
-//
-// An existing file at destFile is replaced, an existing folder
-// is an fs.ErrIsDirectory. Copying a file onto itself, also with
-// a destination that differs only in case, is a no-op.
+// CopyFile copies srcFile to destFile server-side and waits for the copy to
+// complete. An existing file at destFile is replaced; an existing folder
+// returns fs.ErrIsDirectory. Copying a file onto itself (including a
+// destination differing only in case) is a no-op.
 func (f *fileSystem) CopyFile(ctx context.Context, srcFile string, destFile string) error {
 	if err := f.check(ctx); err != nil {
 		return err
@@ -711,13 +717,12 @@ func (f *fileSystem) CopyFile(ctx context.Context, srcFile string, destFile stri
 	return f.relocate(ctx, false, src, dest)
 }
 
-// Move moves or renames a file or folder server-side.
+// Move moves or renames filePath to destPath server-side.
 //
-// An existing file at destPath is replaced (an fs.ErrIsNotDirectory
-// if filePath is a folder), an existing folder is an error wrapping
-// os.ErrExist and is neither deleted nor merged.
-// Moving a folder into itself is an error wrapping os.ErrInvalid.
-// Renames that only change the case of a name are supported.
+// An existing file at destPath is replaced (or returns fs.ErrIsNotDirectory if
+// filePath is a folder); an existing folder returns an error wrapping
+// os.ErrExist and is neither deleted nor merged. Moving a folder into itself
+// returns an error wrapping os.ErrInvalid. Case-only renames are supported.
 func (f *fileSystem) Move(ctx context.Context, filePath string, destPath string) error {
 	if err := f.check(ctx); err != nil {
 		return err
@@ -747,15 +752,14 @@ func (f *fileSystem) Move(ctx context.Context, filePath string, destPath string)
 	return f.relocate(ctx, true, src, dest)
 }
 
-// relocate moves or copies the clean path src to dest, which differ
-// not only in case, with the overwrite semantics of Move and CopyFile.
+// relocate moves or copies clean path src to dest (which differ by more than
+// case) with the overwrite semantics of Move and CopyFile.
 //
-// The Graph API refuses to move or copy onto an existing name. An
-// existing file at dest is therefore deleted before a second attempt,
-// if src is not a folder on the server, and only the version (eTag)
-// of the file that was checked, so a folder or a newer file that took
-// its place in the meantime is never deleted. The deleted file stays
-// restorable in the recycle bin of the drive.
+// Because Graph refuses to move or copy onto an existing name, an existing
+// destination file is deleted before retrying—provided src is not a folder—and
+// only at the checked ETag so a folder or a newer file that replaced it
+// concurrently is never deleted. Replaced files remain restorable in the
+// drive's recycle bin.
 func (f *fileSystem) relocate(ctx context.Context, move bool, src, dest string) error {
 	parentPath := path.Dir(dest)
 	parent, err := f.item(ctx, parentPath)
@@ -918,8 +922,8 @@ func (f *fileSystem) moveCase(ctx context.Context, src, dest string) error {
 	return nil
 }
 
-// Close unregisters the file system. Every method returns
-// fs.ErrFileSystemClosed afterwards. Close is idempotent.
+// Close unregisters the file system. Every subsequent method call returns
+// fs.ErrFileSystemClosed. Close is idempotent.
 func (f *fileSystem) Close() error {
 	if f.closed.Swap(true) {
 		return nil // already closed

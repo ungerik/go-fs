@@ -8,25 +8,25 @@ and this project uses Go's `vMAJOR.MINOR.PATCH` tag scheme.
 ## [Unreleased]
 
 OneDrive and SharePoint document libraries join the backends. The new module
-has passed the conformance suite against an offline fake of the Microsoft
-Graph API; it has not run against a real drive yet.
+passes the conformance suite against an offline fake of the Microsoft Graph
+API; it has not yet been verified against a live drive.
 
 ### Added
 
-- `onedrivefs`, a backend module for OneDrive Personal, OneDrive for Business
+- `onedrivefs`, a backend module for OneDrive Personal, OneDrive for Business,
   and SharePoint document libraries over the Microsoft Graph API, with the
-  prefix `onedrive://<drive id>`. `onedrivefs.New` takes a drive id or a
-  Graph API path of a drive, like `me/drive` or `sites/<site id>/drive`, and
-  an `oauth2.TokenSource`, such as the one of a client credentials app of
-  Microsoft Entra ID. The access tokens go only to the Graph API, never to the
-  pre-authenticated URLs of downloads, upload sessions and copies, and errors
-  never contain those URLs. Moves and copies run on the server, files larger
-  than 4 MiB are uploaded with upload sessions, throttled requests are repeated
-  after their `Retry-After` delay, and `ValidateName` rejects the names OneDrive
-  and SharePoint don't store. A move or copy never deletes its source: an
-  existing destination file is replaced only in the version that was checked,
-  and a destination the server takes for another name of the source is renamed,
-  not deleted.
+  prefix `onedrive://<drive ID>`. `onedrivefs.New` takes a drive ID or a
+  Graph API drive path (such as `me/drive` or `sites/<site ID>/drive`) and an
+  `oauth2.TokenSource` (for example, from a Microsoft Entra ID
+  client-credentials app). Bearer tokens are sent only to the Graph API, never
+  to pre-authenticated download, upload-session, or copy-monitor URLs, and
+  those URLs are redacted from errors. Moves and copies run server-side, files
+  larger than 4 MiB use upload sessions, throttled requests are retried after
+  their `Retry-After` delay or exponential backoff, and `ValidateName` rejects
+  names OneDrive and SharePoint do not allow. A move or copy never deletes its
+  source: existing destination files are replaced only at their checked ETag,
+  and a destination the server treats as an alias of the source is renamed (or
+  treated as a no-op for copy) rather than deleted.
 
 ## [v1.0.3] - 2026-12-13
 

@@ -42,7 +42,7 @@ ones and never changes for its lifetime. It is computed at construction and
 must never block, so it can be read from any code path.
 
 Where the backing store exposes an identifier of its own, that identifier is
-used—only `fs.Local`, `dropboxfs` (the account ID) and `onedrivefs` (the drive ID) can do this. Remote protocols without a
+used—only `fs.Local`, `dropboxfs` (the account ID), and `onedrivefs` (the drive ID) can do this. Remote protocols without a
 native store ID use the coordinates that identify the store (bucket, container,
 share, connection user/host, or repository URL and ref). In-memory, view, and
 archive file systems use their configured or generated ID.

@@ -421,14 +421,13 @@ import (
 
     "golang.org/x/oauth2/clientcredentials"
 
-    fs "github.com/ungerik/go-fs"
+    fs "unger.software/go-fs"
     "unger.software/go-fs/onedrivefs"
 )
 
-secret := os.Getenv("ONEDRIVE_CLIENT_SECRET")
 credentials := &clientcredentials.Config{
     ClientID:     clientID,
-    ClientSecret: secret,
+    ClientSecret: os.Getenv("ONEDRIVE_CLIENT_SECRET"),
     TokenURL:     "https://login.microsoftonline.com/" + tenantID + "/oauth2/v2.0/token",
     Scopes:       []string{"https://graph.microsoft.com/.default"},
 }
@@ -445,20 +444,22 @@ if err != nil {
 err = driveFS.RootDir().Join("Reports", "2026.md").WriteAllString(ctx, "...")
 ```
 
-The drive is a drive id or a Graph API path like `me/drive`,
-`users/<id>/drive`, `sites/<id>/drive` or `groups/<id>/drive`, so one
-backend covers OneDrive Personal, OneDrive for Business and SharePoint
-document libraries. The token source gives the access tokens for the Graph
-API, which the file system sends only there, never to the pre-authenticated
-download and upload URLs, so `Options.HTTPClient` must be a client that
-doesn't authenticate its requests itself.
+The `drive` argument is a drive ID or a Graph API path like `me/drive`,
+`users/<id>/drive`, `sites/<id>/drive`, or `groups/<id>/drive`, so one backend
+covers OneDrive Personal, OneDrive for Business, and SharePoint document
+libraries. `onedrivefs` sends bearer tokens from the `oauth2.TokenSource` only
+to the Graph API—never to pre-authenticated download, upload-session, or
+copy-monitor URLs—so `Options.HTTPClient` must not authenticate requests
+itself. Set `Options.GraphURL` for national clouds.
 
-The prefix is discovered at construction: `onedrive://` followed by the
-drive id, which `ID()` returns — build paths from `RootDir()`. A writer from
-`OpenWriter` writes a file larger than 4 MiB to a temporary file before it
-uploads it, because an upload session needs the size first; `WriteAll`
-uploads directly. [onedrivefs/README.md](../onedrivefs/README.md) has the
-token setup for apps and users.
+The prefix is discovered at construction: `onedrive://` followed by the drive
+ID (which `ID()` returns), so build paths from `RootDir()` rather than
+hardcoding the URI; `onedrivefs.NewAndRegister` is for callers that already
+know the drive ID. A writer from `OpenWriter` spools files larger than 4 MiB
+to a temporary file before uploading, because upload sessions require the
+size upfront; `WriteAll` uploads directly. See
+[onedrivefs/README.md](../onedrivefs/README.md) for app and delegated user
+token setup.
 
 ### HTTP (read-only)
 
