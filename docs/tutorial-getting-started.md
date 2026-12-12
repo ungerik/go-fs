@@ -239,8 +239,7 @@ go run .
 ```
 
 ```
-go-fs
-=====
+# go-fs
 ...
 read from commit 02ef002… via git+https://github.com/ungerik/go-fs.git@HEAD
 ```

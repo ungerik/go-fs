@@ -212,7 +212,7 @@ environment variables as well as existing `ssh`, AWS CLI, and `az login`
 credentials:
 
 ```bash
-go install unger.software/go-fs/cmd/gofs@v1.0.0
+go install unger.software/go-fs/cmd/gofs@latest
 gofs cp -r s3://my-bucket/reports sftp://alice@example.com/backup
 ```
 
@@ -435,8 +435,8 @@ resolved, err := link.ReadSymbolicLink()
 ```
 
 Recursive operations never descend into a symlinked directory:
-`File.ListDirInfoRecursive` (and `FileSystem.ListDirRecursive`) report a
-directory symlink with `IsSymlink: true` and `IsDir: false`, and
+`File.ListDirInfoRecursive` (and `ListDirRecursiveFileSystem.ListDirRecursive`)
+report a directory symlink with `IsSymlink: true` and `IsDir: false`, and
 `File.ListDirRecursive` yields the link's `fs.File` without walking into its
 target.
 
