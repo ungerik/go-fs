@@ -54,9 +54,9 @@ before the volume: the prefix is `mem://id/` and a URI is `mem://id/C:\dir`.
 After prefixes and aliases, resolution reaches a fork that is worth stating
 explicitly:
 
-> A URI with a scheme, a `://` with no slash or backslash before it, that
+> A URI with a scheme—a `://` with no slash or backslash before it—that
 > matched nothing resolves to the **`Invalid` file system**. A string with no
-> scheme resolves to the **local** file system, also a path with a `://`
+> scheme resolves to the **local** file system, as does a path with a `://`
 > after a separator, like `/cache/https://x`.
 
 The only scheme that maps to local is `file://`, and that matches earlier
@@ -186,38 +186,48 @@ server in the authority:
 | `\\server\share\x.txt`  | `file://server/share/x.txt`   |
 | `\\localhost\share\x`   | `file:////localhost/share/x`  |
 
-Parsing accepts `file://localhost/...` as a local path too, and on Windows
-the form `file://C:/dir/file.txt` written before v1.0.0. A URI with another
-host, like `file://server/share/x.txt`, is a UNC path on Windows; on other
-platforms there is no local path for it, so it resolves to the `Invalid` file
-system instead of a path relative to the working directory. `file://~/x` is
-the go-fs shorthand for `~/x` in the home directory. The hosts `.`, `..` and
-`?` name no host on any platform, `file://./x` resolves to the `Invalid` file
-system, also on Windows, where it would be the device path `\\.\x`. A relative
-path that can't be made absolute, because the working directory can't be
-determined, has such a URI: `file://./data/x` names no file. `file://` and
-`file://localhost` without a path resolve to the local file system with the
-empty path, which names no file: its operations fail with `ErrEmptyPath`, and
-the Files derived from it, like by `Join` or `Dir`, have the empty path and
-the URI `file://` too. The UNC paths of the servers `localhost` and `~` keep
-the empty authority, `\\localhost\share\x` has the URI
-`file:////localhost/share/x`, because `file://localhost/share/x` is the
-local path `/share/x` and `file://~/x` is in the home directory.
+Key rules for parsing and formatting `file://` URIs:
 
-On Windows the long paths of a drive or a UNC path keep their prefix:
-`\\?\C:\dir\name.` has the URI `file:////?/C:/dir/name.`, because the prefix
-keeps names that Windows would normalize, like a trailing dot or `aux`. Other
-paths of the device and file namespaces, `\\.\COM1`, `\\?\Volume{…}\x` and
-`\??\PhysicalDrive0`, have no file URI that names a file.
+- **Local host and legacy Windows form:** parsing accepts `file://localhost/...`
+  as a local path, and on Windows accepts the legacy pre-v1.0.0 form
+  `file://C:/dir/file.txt`.
+- **Remote hosts (UNC):** a URI with another host, like
+  `file://server/share/x.txt`, resolves to a UNC path on Windows. On other
+  platforms there is no local path for it, so it resolves to the `Invalid` file
+  system rather than a path relative to the working directory.
+- **Home directory shorthand:** `file://~/x` is the go-fs shorthand for `~/x`
+  in the home directory.
+- **UNC servers named `localhost` or `~`:** these keep an empty authority so
+  they are not confused with local paths or home shorthands:
+  `\\localhost\share\x` formats as `file:////localhost/share/x`, because
+  `file://localhost/share/x` is the local path `/share/x` and `file://~/x` is
+  in the home directory.
+- **Reserved host names:** the hosts `.`, `..`, and `?` name no host on any
+  platform. `file://./x` resolves to the `Invalid` file system even on Windows,
+  where it would otherwise be the device path `\\.\x`. A relative path that
+  cannot be made absolute (because the working directory cannot be determined)
+  produces such a URI (`file://./data/x`), which names no file.
+- **Empty paths:** `file://` and `file://localhost` without a path resolve to
+  the local file system with the empty path. Operations on them fail with
+  `ErrEmptyPath`, and derived `File` values (from `Join`, `Dir`, etc.) also
+  have the empty path and the URI `file://`.
+- **Windows long paths and device namespaces:** long paths for a drive or UNC
+  share keep their prefix—`\\?\C:\dir\name.` has the URI
+  `file:////?/C:/dir/name.`, preserving names Windows would otherwise normalize
+  (such as a trailing dot or `aux`). Other paths in the device and NT
+  namespaces (`\\.\COM1`, `\\?\Volume{…}\x`, `\??\PhysicalDrive0`) have no
+  file URI that names a file.
 
-Because a file URI with a host is a UNC path on Windows, a file operation on
-a `File` from an untrusted file URI can connect to any host over SMB, with
-the automatic NTLM login of Windows, just like one on an untrusted UNC path.
-Some forms reach a server without a host that `url.Parse` would report:
-`file:////server/share/x` and `file:////?/UNC/server/share/x`. So check the
-resolved path, not the host of the URI: a local path whose volume
-(`filepath.VolumeName(File(uri).LocalPath())`) begins with `\\` and is no
-`\\?\` path of a drive is on another host.
+> [!WARNING]
+> **Windows UNC / NTLM SSRF:** Because a `file://` URI with a host resolves to
+> a UNC path on Windows, a file operation on a `File` built from an untrusted
+> `file://` URI can connect to an arbitrary host over SMB using automatic
+> Windows NTLM authentication, just like an untrusted UNC path. Some forms
+> reach a remote server without a host that `url.Parse` would report, such as
+> `file:////server/share/x` and `file:////?/UNC/server/share/x`. Always check
+> the resolved local path rather than the URI host: a local path whose volume
+> (`filepath.VolumeName(File(uri).LocalPath())`) begins with `\\` and is not a
+> `\\?\` drive path targets another host.
 
 ## Registration
 

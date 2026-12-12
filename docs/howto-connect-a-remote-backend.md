@@ -8,22 +8,37 @@ from anywhere in your program.
 ## Prerequisites
 
 - Credentials for the service you are connecting to
-- The backend module in your `go.mod` — each network backend is a **separate Go
-  module** with its own dependencies, so importing `s3fs` does not pull the
-  Azure SDK into your build
+- The backend module in your `go.mod` — each network backend **except `httpfs`**
+  is a **separate Go module** with its own dependencies, so importing `s3fs`
+  does not pull the Azure SDK into your build (`httpfs` lives in the root
+  module and needs no extra `go get`)
 
-Get the backend together with the core module, at the same version:
+Get a separate backend module together with the core module, at the same version:
 
 ```bash
-go get unger.software/go-fs unger.software/go-fs/s3fs # or sftpfs, ftpfs, smbfs, webdavfs, azureblobfs, dropboxfs
-go get unger.software/go-fs unger.software/go-fs/gitfs
+go get unger.software/go-fs unger.software/go-fs/s3fs # or sftpfs, ftpfs, smbfs, webdavfs, azureblobfs, dropboxfs, gitfs
 ```
+
+## Quick reference
+
+| Backend | Module | Constructors | URI Prefix | Mode |
+| ------- | ------ | ------------ | ---------- | ---- |
+| [S3](#s3) | `.../s3fs` | `New`, `NewAndRegister`, `NewLoadDefaultConfig` | `s3://<bucket>` | Read/Write |
+| [SFTP](#sftp) | `.../sftpfs` | `Dial`, `DialAndRegister`, `EnsureRegistered` | `sftp://<user>@<host>[:<port>]` | Read/Write |
+| [FTP / FTPS](#ftp--ftps) | `.../ftpfs` | `Dial`, `DialAndRegister`, `EnsureRegistered` | `ftp(s)://[<user>@]<host>[:<port>]` | Read/Write |
+| [SMB / CIFS](#smb--cifs) | `.../smbfs` | `Dial`, `DialAndRegister`, `EnsureRegistered` | `smb://[<user>@]<host>[:<port>]/<share>` | Read/Write |
+| [WebDAV](#webdav) | `.../webdavfs` | `New`, `NewAndRegister` | `webdav://[<user>@]<host><base path>` | Read/Write |
+| [Azure Blob](#azure-blob-storage) | `.../azureblobfs` | `New`, `NewAndRegister`, `NewFromConnectionString` | `azblob://<host>/<container>` | Read/Write |
+| [Dropbox](#dropbox) | `.../dropboxfs` | `New`, `NewAndRegister` | `dropbox://<account-id>` | Read/Write |
+| [HTTP](#http-read-only) | root (`.../httpfs`) | blank import, `New`, `NewAndRegister` | `http://`, `https://`, or custom | Read-only |
+| [Git](#git-repository-read-only) | `.../gitfs` | `New` | `git+<repo URL>@<ref>` | Read-only |
 
 ## The constructor rule every backend follows
 
-Every backend has the same two kinds of constructors, and sftpfs, ftpfs and
-smbfs a third one. gitfs only has `New`: it opens one commit, so it is
-registered with `fs.Register` and closed after use.
+Most backends offer two constructors (`New`/`Dial` and `NewAndRegister`/`DialAndRegister`),
+connection-oriented backends (`sftpfs`, `ftpfs`, `smbfs`) add `EnsureRegistered`
+for shared connections, and `gitfs` only has `New` (because it opens a single
+commit and is registered with `fs.Register` and closed after use).
 
 ```go
 // New or Dial: returns the file system, never registers it
@@ -129,6 +144,9 @@ Credential setup, S3-compatible services and the full concept mapping are in
 
 ```go
 import (
+    "os"
+    "path/filepath"
+
     fs "unger.software/go-fs"
     "unger.software/go-fs/sftpfs"
     "golang.org/x/crypto/ssh/knownhosts"
@@ -168,9 +186,10 @@ from `Options.Username` and `Options.Password`, else from the address.
 it can return rotated credentials. `Options.Auth` takes SSH authentication
 methods like public keys, which are tried before the password.
 
-**Host keys:** `Options.HostKeyCallback` is required, dialing fails without
-it. `sftpfs.AcceptAnyHostKey` exists for tests and disables the check — do
-not ship it.
+> [!WARNING]
+> **Host keys:** `Options.HostKeyCallback` is required — dialing fails without
+> it. `sftpfs.AcceptAnyHostKey` exists for tests and disables the check; do
+> not ship it.
 
 A dial makes up to `1 + Options.ConnectRetries` attempts (3 retries by
 default), each limited by `Options.Timeout`. Keep-alive requests detect a dead
@@ -271,8 +290,9 @@ files, err := fs.File("smb://alice@nas.local/documents/").ListDirMax(ctx, -1, "*
 ```
 
 The address is `[smb://][<user>[:<password>]@]<host>[:<port>]/<share>` with
-the default port 445, and the prefix `smb://<user>@<host>/<share>`, or
-`smb://<host>/<share>` without a user. `Options.Username` and `Options.Password`
+the default port 445. The prefix is `smb://<user>@<host>/<share>` (or
+`smb://<host>/<share>` without a user), with `:<port>` included unless the port
+is 445. `Options.Username` and `Options.Password`
 override credentials in the address; `Domain` and `Workstation` are optional
 NTLMv2 parameters, and `DialContext` opens the network connection.
 `smbfs.DialAndRegister` and `smbfs.EnsureRegistered` follow the constructor
@@ -322,7 +342,7 @@ opts := &webdavfs.Options{
 `Authorization` header in `Options.Header` takes precedence: then no basic
 authentication is sent, and a username only becomes part of the prefix.
 
-Standard library only, so one module covers every WebDAV server. `PROPFIND`
+Standard library only (outside tests), so one module covers every WebDAV server. `PROPFIND`
 backs `Stat` and `ListDir`, `MOVE` and `COPY` are native, and readers seek with
 `Range` requests.
 
@@ -380,7 +400,7 @@ err = dbxFS.RootDir().Join("Apps", "MyApp", "notes.md").WriteAllString(ctx, "...
 
 `Options.CacheTimeout` is the metadata cache timeout (zero disables the
 cache); `Options.Mute` mutes the notifications Dropbox sends for changed
-files. Dropbox access tokens are short-lived, so a long running program
+files. Dropbox access tokens are short-lived, so a long-running program
 passes `Options.HTTPClient`, a client that refreshes them, like the client of
 a `golang.org/x/oauth2` config; the access token argument is ignored then.
 
@@ -392,7 +412,8 @@ for callers that know the account id.
 
 ### HTTP (read-only)
 
-No dialing, no credentials, just a side-effect import:
+`httpfs` is part of the **root module** (no extra `go get`). No dialing, no
+credentials, just a side-effect import:
 
 ```go
 import (
@@ -422,7 +443,7 @@ import (
     "unger.software/go-fs/gitfs"
 )
 
-repo, err := gitfs.New(ctx, "https://github.com/ungerik/go-fs.git", "v1.0.0-rc.6", nil)
+repo, err := gitfs.New(ctx, "https://github.com/ungerik/go-fs.git", "v1.0.0", nil)
 if err != nil {
     return err
 }
@@ -432,16 +453,22 @@ if err != nil {
     return err
 }
 
-version, err := fs.File("git+https://github.com/ungerik/go-fs.git@v1.0.0-rc.6/VERSION").ReadAllString(ctx)
+version, err := fs.File("git+https://github.com/ungerik/go-fs.git@v1.0.0/VERSION").ReadAllString(ctx)
 ```
 
-The ref is a branch, a tag, a full ref name or a commit ID, and an empty ref
+The ref is a branch, a tag, a full ref name, or a commit ID, and an empty ref
 is the default branch. The file system shows the commit that the ref pointed
 to when `New` ran. `Options.Token` authenticates with a GitHub or GitLab
-access token, and `Options.Username` and `Options.Password` with HTTP Basic
+access token, and `Options.Username` and `Options.Password` use HTTP Basic
 authentication. A GitHub token also raises the rate limit of the GitHub REST
-API, which gitfs uses for the sizes of files on github.com. The prefix is
-`git+<repository URL>@<ref>`.
+API, which `gitfs` uses for file sizes on `github.com`.
+
+The URI prefix is `git+<repository URL>@<ref>`, with three normalization rules:
+
+- An empty `ref` becomes `@HEAD`.
+- Embedded credentials and any trailing `/` are stripped from the repository URL.
+- `/` and other special characters in `ref` are percent-escaped (for example,
+  `feature/x` becomes `feature%2Fx`).
 
 What each operation costs in requests, and which entries of a tree are not
 exposed, is in [gitfs/README.md](../gitfs/README.md).
@@ -519,3 +546,4 @@ components share a connection, use `EnsureRegistered` of `sftpfs`, `ftpfs` or
 - [FileSystem interfaces](reference-filesystem-interfaces.md) — the per-backend support matrix
 - [Errors](reference-errors.md)
 - [s3fs/README.md](../s3fs/README.md) — S3 credentials and concept mapping
+- [gitfs/README.md](../gitfs/README.md) — git request costs and tree entry rules

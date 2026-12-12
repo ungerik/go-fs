@@ -6,13 +6,12 @@
 > replace the old path in your imports and `go.mod`.
 
 A read-only [go-fs](https://github.com/ungerik/go-fs) file system for one
-commit of a remote git repository: GitHub, GitLab, Gitea, Bitbucket or any
-other server that speaks git smart HTTP protocol version 2, like
-`git http-backend`.
+commit of a remote git repository: GitHub, GitLab, Gitea, Bitbucket, or any
+other server speaking git smart HTTP protocol version 2 (such as
+`git http-backend`).
 
-The protocol client, the packfile reader and the object parsing are
-implemented with the standard library only: no git binary, no go-git, no
-clone on disk.
+The protocol client, packfile reader, and object parser use only the Go
+standard library: no `git` binary, no go-git, and no clone on disk.
 
 ## Installation
 
@@ -26,123 +25,136 @@ go get unger.software/go-fs unger.software/go-fs/gitfs
 
 ```go
 import (
-    "context"
+	"context"
 
-    "unger.software/go-fs"
-    "unger.software/go-fs/gitfs"
+	"unger.software/go-fs"
+	"unger.software/go-fs/gitfs"
 )
 
 func readVersion(ctx context.Context) (string, error) {
-    repo, err := gitfs.New(ctx, "https://github.com/ungerik/go-fs.git", "v1.0.0-rc.6", nil)
-    if err != nil {
-        return "", err
-    }
-    defer repo.Close()
-    err = fs.Register(repo)
-    if err != nil {
-        return "", err
-    }
-    // repo.Prefix() is "git+https://github.com/ungerik/go-fs.git@v1.0.0-rc.6"
-    return repo.RootDir().Join("VERSION").ReadAllString(ctx)
+	repo, err := gitfs.New(ctx, "https://github.com/ungerik/go-fs.git", "v1.0.0", nil)
+	if err != nil {
+		return "", err
+	}
+	defer repo.Close()
+
+	if err := fs.Register(repo); err != nil {
+		return "", err
+	}
+	// repo.Prefix() is "git+https://github.com/ungerik/go-fs.git@v1.0.0"
+	return repo.RootDir().Join("VERSION").ReadAllString(ctx)
 }
 ```
 
 The ref is a branch, a tag, a full ref name like `refs/heads/main`, or a full
-hex commit ID. An empty ref is the default branch (the `HEAD` of the
-repository). A branch wins over a tag of the same name, and annotated tags are
-peeled to their commit. The commit is resolved once by `New`: the file system
-keeps showing it when the branch moves on, and `Commit()` returns its ID.
+hex commit ID. An empty ref selects the default branch (`HEAD`). A branch wins
+over a tag of the same name, and annotated tags are peeled to their commit.
+The commit is resolved once during `New`: the file system stays pinned to that
+commit even if the branch moves on. Use `Commit()` for the resolved commit
+ID, `Ref()` for the ref passed to `New`, and `RepositoryURL()` for the
+repository URL without credentials.
+
+### Options
+
+A `nil` `*Options` uses the zero values:
+
+| Field | Meaning | Zero value |
+|---|---|---|
+| `HTTPClient` | HTTP client used for all requests (timeouts, proxies, TLS) | `http.DefaultClient` |
+| `Username`, `Password` | HTTP Basic authentication for git requests (overrides URL user info when `Username` is set) | taken from URL (or unauthenticated) |
+| `Token` | access token (e.g., GitHub/GitLab PAT); sent as Basic auth password (`x-access-token` or `Username`) to git and as Bearer token to GitHub APIs | none |
+| `DisableGitHub` | disables GitHub REST API and `raw.githubusercontent.com` shortcuts; always uses git protocol | `false` |
+| `CacheSize` | maximum bytes of file content cached in memory (larger files are not cached) | `DefaultCacheSize` (64 MiB) |
+| `MaxObjectSize` | maximum size of a single git object or delta (checked before decompression) | `DefaultMaxObjectSize` (1 GiB) |
+| `MaxFetchSize` | maximum combined size of objects in one git response (plus 256 B per object) | `DefaultMaxFetchSize` (1 GiB) |
+| `Timeout` | timeout for context-free methods (`Stat`, `Exists`, `OpenReader`) across all their requests | `DefaultTimeout` (10 min), negative: no limit |
 
 ### Authentication
 
 ```go
-// A GitHub or GitLab access token, also raises the GitHub API rate limit
+// GitHub or GitLab access token (also raises the GitHub API rate limit)
 repo, err := gitfs.New(ctx, url, "main", &gitfs.Options{Token: os.Getenv("GITHUB_TOKEN")})
 
-// HTTP Basic authentication, or credentials in the URL
-repo, err := gitfs.New(ctx, url, "main", &gitfs.Options{Username: "user", Password: "secret"})
-repo, err := gitfs.New(ctx, "https://user:secret@git.example.com/team/repo.git", "main", nil)
+// HTTP Basic authentication via Options or embedded in the URL
+repo, err := gitfs.New(ctx, url, "main", &gitfs.Options{Username: "user", Password: os.Getenv("GIT_PASSWORD")})
+repo, err := gitfs.New(ctx, "https://user:"+os.Getenv("GIT_PASSWORD")+"@git.example.com/team/repo.git", "main", nil)
 ```
 
-Credentials are never part of the prefix, the ID or error messages.
-`Options.HTTPClient` sets the client for timeouts and proxies.
+Credentials are never included in the prefix, `ID()`, `RepositoryURL()`, or
+error messages.
 
 ## What it costs
 
-Nothing is downloaded up front, and everything is fetched once:
+Nothing is downloaded up front, and each object is fetched at most once:
 
 | Operation | Requests |
-| --- | --- |
-| `New` with a branch or tag | 2: the capabilities of the server and `ls-refs` |
-| `New` with a commit ID | 2: the capabilities and the commit |
-| The first `Stat`, listing or `OpenReader` | 1 for the commit, without its trees |
-| A directory that was not loaded yet | 1 for its tree (`filter tree:0`), so a path costs one request per directory along it |
-| `ListDirRecursive` | 1 for all the trees below the directory (`filter blob:none`) |
-| The content of a file | 1, then it is kept in a cache of `Options.CacheSize` (64 MiB) |
-| Sizes of the files of a directory, for `Stat` and the listings | 1 per 1000 files for their content, git can't return the size of a file without its content; a response above `Options.MaxFetchSize` (1 GiB) is split into more requests |
+|---|---|
+| `New` with a branch or tag | 2: server capabilities and `ls-refs` |
+| `New` with a commit ID | 2: server capabilities and the commit object |
+| The first `Stat`, listing, or `OpenReader` (when opened by branch or tag) | 1 for the commit object, without its trees |
+| A directory not yet loaded | 1 for its tree (`filter tree:0`), so a deep path costs one request per directory along it |
+| `ListDirRecursive` | 1 for all trees below the directory (`filter blob:none`) |
+| File content | 1, then cached in memory up to `Options.CacheSize` (64 MiB) |
+| File sizes in a directory (for `Stat` and listings) | 1 per 1000 files for their content (git cannot report sizes without content); responses above `Options.MaxFetchSize` split into multiple requests |
 
-On github.com the GitHub shortcuts make the typical cases cheaper:
+On `github.com`, GitHub shortcuts make typical operations cheaper:
 
-- The trees come from the GitHub REST API, which returns the sizes of the
-  files, so listing a directory doesn't fetch the content of its files.
-  Without `Options.Token` the API allows 60 requests per hour.
-- The content of a file comes from raw.githubusercontent.com, checked
-  against the object ID of the file in its tree. Reading one file in the
-  root directory of the latest version costs five requests including `New`.
-- When the API or raw.githubusercontent.com fails, for example over the rate
-  limit or for a private repository without `Options.Token`, gitfs uses the
-  git protocol instead for the rest of the lifetime of the file system.
-- JSON can't hold names that are not valid UTF-8, so a directory with a name
-  with a U+FFFD replacement character is read through the git protocol, and
-  lists the same entries as without the shortcuts. So is a tree with more
-  entries than one response of the API can hold, for `ListDirRecursive` of
-  a large repository; the API stays in use for the other trees.
+- Directory trees come from the GitHub REST API, which includes file sizes so
+  listings do not fetch file contents. Without `Options.Token`, GitHub limits
+  unauthenticated API access to 60 requests per hour.
+- File content comes from `raw.githubusercontent.com` and is verified against
+  the blob's object ID in its tree. Reading one root file of the latest
+  version takes five requests including `New`.
+- If the GitHub API or `raw.githubusercontent.com` fails (for example, rate
+  limit exceeded or a private repo without `Options.Token`), `gitfs` falls
+  back to the git protocol for the remaining lifetime of the file system.
+- Because JSON cannot represent non-UTF-8 filenames, any directory containing
+  a `U+FFFD` replacement character—or a tree too large for one API response
+  during `ListDirRecursive`—is read through the git protocol while keeping the
+  API active for other trees.
 
-`Options.DisableGitHub` turns the shortcuts off. Servers that don't support
-object filters send the whole commit with all its files on the first access.
+Set `Options.DisableGitHub` to turn these shortcuts off. Servers that do not
+support object filters return the full commit with all its files on first
+access.
 
 ## How git concepts map to the file system
 
-- **Files and directories** are the blobs and trees of the commit.
-  Executable files have the permissions `0755`, other files `0644` and
-  directories `0755`.
-- **Modification time:** git stores no times of files, so every entry has
-  the committer time of the commit.
-- **Not exposed:** symbolic links and submodules, and entries whose names
-  can't be the names of files of a checkout: names with a slash or backslash,
-  names that are not valid UTF-8, `.` and `..`, `.git` in any case, and the
-  names that git refuses to check out because Windows or macOS would write
-  them into `.git` (`core.protectNTFS` and `core.protectHFS`): `.git` or
-  `git~1` followed by dots, spaces or an NTFS stream like
-  `.git::$INDEX_ALLOCATION`, and `.git` with code points that HFS+ ignores.
-- **Sys:** the `FileInfo.Sys` of an entry is the hex object ID of its blob or
-  tree as string.
-- **Errors:** a missing ref is `gitfs.ErrRefNotFound`, a server without
-  protocol version 2 is `gitfs.ErrProtocolV2Required`, and HTTP status 404 is
-  an error wrapping `os.ErrNotExist`, 401 and 403 wrap `os.ErrPermission`.
-  Every write returns `fs.ErrReadOnlyFileSystem`. After `Close` every method
-  returns `fs.ErrFileSystemClosed`.
-- **Limits:** a file larger than `Options.MaxObjectSize` (1 GiB) can't be
-  read, every packfile object and delta is checked against it before it is
-  decompressed. All objects of one response together, plus 256 bytes per
-  object, can't be larger than `Options.MaxFetchSize` (1 GiB), which bounds
-  the memory a server can make gitfs use, also with millions of empty
-  objects. Loading a directory whose entries have a path longer than 4096
-  bytes fails, so a chain of nested directories can't exhaust the stack.
-  Loading more than 2,097,152 (2^21) files and directories of one commit
-  fails, so trees that repeat sub-trees can't exhaust the memory.
-  The objects are verified against their IDs and the checksum of each
-  packfile.
-- **Timeout:** `Stat`, `Exists` and `OpenReader` have no context argument,
-  `Options.Timeout` (10 minutes) limits them with all their requests, so a
-  stalled server can't block them until `Close`. A negative value disables
-  the limit. The methods with a context are limited by their context.
-- **Prefix:** `git+` followed by the repository URL, `@` and the ref, or
-  `HEAD` for an empty ref. The ref is escaped like a URL path segment, so
-  the branch `feature/x` has the prefix `git+<repository URL>@feature%2Fx`,
-  which can't be confused with the directory `x` of the branch `feature`. A
-  second file system for the same repository and ref can't be registered
-  while the first one is.
+- **Native operations.** `Exists`, `ReadAll`, and `ListDirRecursive` are
+  implemented natively. `OpenReader` fetches the file content and returns a
+  reader implementing `io/fs.File`, `io.ReaderAt`, and `io.Seeker`.
+- **Files and directories** correspond to the blobs and trees of the commit.
+  Executable files have mode `0755`, regular files `0644`, and directories
+  `0755`.
+- **Modification time.** Git stores no per-file timestamps, so every entry
+  reports the committer timestamp of the commit.
+- **Not exposed.** Symbolic links and submodules are omitted, as are entries
+  that git refuses to check out safely: names with `/` or `\`, invalid UTF-8,
+  `.` and `..`, `.git` in any case, and names blocked by `core.protectNTFS` /
+  `core.protectHFS` (such as `.git` or `git~1` with trailing dots/spaces, NTFS
+  streams like `.git::$INDEX_ALLOCATION`, or `.git` with HFS+-ignored code
+  points).
+- **Sys.** `FileInfo.Sys` is the hex object ID of the blob or tree as a
+  `string`.
+- **Errors.** A missing ref returns `gitfs.ErrRefNotFound`, a server without
+  protocol v2 returns `gitfs.ErrProtocolV2Required`, HTTP 404 wraps
+  `os.ErrNotExist`, and HTTP 401/403 wrap `os.ErrPermission`. All writes
+  return `fs.ErrReadOnlyFileSystem`. After `Close`, every method returns
+  `fs.ErrFileSystemClosed`.
+- **Safety limits.** All objects and packfiles are verified against their IDs
+  and checksums. Files exceeding `Options.MaxObjectSize` (1 GiB) cannot be
+  read, single responses are bounded by `Options.MaxFetchSize` (1 GiB,
+  counting 256 bytes per object), paths deeper than 4096 bytes fail to avoid
+  stack exhaustion, and loading more than 2,097,152 (`2^21`) entries in one
+  commit fails to guard against repeated-subtree bombs.
+- **Timeout.** `Stat`, `Exists`, and `OpenReader` take no context, so
+  `Options.Timeout` (default 10 minutes; negative disables) bounds their
+  requests so a stalled server cannot block until `Close`. Methods taking a
+  `context.Context` follow their context.
+- **Prefix.** `git+` followed by the repository URL, `@`, and the ref (or
+  `HEAD` for an empty ref). The ref is escaped as a URL path segment, so
+  branch `feature/x` gets prefix `git+<repo URL>@feature%2Fx` and cannot
+  collide with directory `x` on branch `feature`. Only one file system per
+  repository and ref can be registered at a time.
 
 ## Testing
 
@@ -150,21 +162,31 @@ object filters send the whole commit with all its files on the first access.
 go test ./...
 ```
 
-The tests run offline against:
+Offline tests run the go-fs conformance suite against three servers:
 
-- a fake git server in Go (`internal/gittest`) that also fakes the GitHub
-  REST API and raw.githubusercontent.com, and counts the requests,
-- `git http-backend` of the local git installation, skipped without git,
-- nginx with `git http-backend` and Basic authentication in a Docker
-  container (`Dockerfile.git-test`), skipped without Docker.
+- an in-process fake git server (`internal/gittest`) that also simulates the
+  GitHub REST API and `raw.githubusercontent.com` and counts requests,
+- local `git http-backend` (skipped if `git` is not installed),
+- nginx with `git http-backend` and Basic auth in a Docker container
+  (`Dockerfile.git-test`). The Docker tests are skipped when Docker is
+  unavailable (`docker` is missing or `docker info` fails). When Docker is
+  available but the image cannot be built or the container cannot be started,
+  the test run fails instead of skipping, except on Windows, where Docker
+  typically cannot run the Linux image and the tests are skipped.
 
-The go-fs conformance suite runs against all three. The tests against
-github.com read this repository at release tags, whose content never
-changes:
+Online tests read this repository on `github.com` at immutable release tags.
+Export `GITHUB_TOKEN` (for example from your secret manager) to avoid GitHub's
+60 requests/hour unauthenticated rate limit:
 
 ```bash
 GOFS_ONLINE_TESTS=1 go test -run Online ./...
 ```
+
+## See also
+
+- [How to connect a remote backend](../docs/howto-connect-a-remote-backend.md)
+- [FileSystem interfaces reference](../docs/reference-filesystem-interfaces.md)
+- [Errors reference](../docs/reference-errors.md)
 
 ## License
 

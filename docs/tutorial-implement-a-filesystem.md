@@ -6,8 +6,9 @@ which keeps the storage boring so the interface work stays visible.
 
 The point of the exercise: `FileSystem` and `WriteFileSystem` have 15 methods,
 `fsimpl.PathHelper` supplies 3 of them, you write the other **12**, and you get
-`Truncate`, `Append`, `RemoveAll`, `MakeAllDirs`, `CopyFile`, `Move`, `Rename`,
-`ListDirRecursive`, random access and the whole `File` API for free.
+`Truncate`, `Append`, `File.RemoveRecursive` (backed by the optional
+`RemoveAllFileSystem`), `MakeAllDirs`, `CopyFile`, `Move`, `Rename`,
+`ListDirRecursive`, random access, and the whole `File` API for free.
 
 ## What you'll need
 
@@ -157,10 +158,17 @@ func (f *fileSystem) file(filePath string) fs.File {
 }
 ```
 
-You are **guaranteed** that `filePath` is a clean path: no prefix, no `..`, the
-file system's separator, absolute. The package never calls you with anything
-else, and it rejects an empty path with `fs.ErrEmptyPath` before it calls you.
-That guarantee is why `localPath` is one line.
+You are **guaranteed** that `filePath` is a clean `/` path: no prefix, no `..`
+slash-segments, absolute, and never empty (the package rejects an empty path
+with `fs.ErrEmptyPath` before calling you). That guarantee is why `localPath`
+stays one line on Unix for this toy example.
+
+> [!NOTE]
+> Because `PathHelper` uses `/` as its separator, `CleanPath` treats `\` as an
+> ordinary character. If you adapt a local-disk backend like this for
+> production or Windows, validate paths with `filepath.Localize` (or
+> `fsimpl.CheckNoBackslash` / `fsimpl.ValidateNoNUL`) and consider `os.Root` so
+> backslashes, NUL bytes, or Windows device names cannot escape `baseDir`.
 
 ## Step 3: Implement reading
 
@@ -235,7 +243,7 @@ Four contract details are doing real work here:
 - **Reading a directory is an `fs.ErrIsDirectory`.** On Unix `os.Open` opens a
   directory without an error, so `OpenReader` checks first. Callers match it
   with `errors.Is(err, fs.ErrIsDirectory{})`.
-- **Check `ctx.Err()` in the listing loop.** A cancelled context must stop the
+- **Check `ctx.Err()` in the listing loop.** A canceled context must stop the
   listing and return the context error.
 - **Return the callback's error unchanged.** That is how a caller stops a
   listing early.
@@ -419,6 +427,9 @@ if err != nil {
 	log.Fatal(err)
 }
 err = fs.File("dirfs://demo/notes").RemoveRecursive(ctx) // emulated
+if err != nil {
+	log.Fatal(err)
+}
 ```
 
 `MakeAllDirs`, `Append` and `RemoveRecursive` all work. None of them exist in
@@ -447,13 +458,19 @@ func (f *fileSystem) RemoveAll(ctx context.Context, filePath string) error {
 }
 ```
 
-Re-run the suite. `OptionalWrite/RemoveAll` now exercises your native
-implementation instead of skipping, `Canceled/RemoveAll` checks that a
-cancelled context changes nothing, which is why the method checks `ctx.Err()`
-although `os.RemoveAll` takes no context, and `Close/RemoveAll` checks the
-closed state. The native implementation must produce the same observable
-result as the emulation, including "removing a path that does not exist is
-not an error", which `os.RemoveAll` already satisfies.
+Re-run the suite to see the new checks exercise your native implementation:
+
+- **`OptionalWrite/RemoveAll`** now runs your native `RemoveAll` instead of
+  skipping.
+- **`Canceled/RemoveAll`** checks that a canceled context changes nothing,
+  which is why the method checks `ctx.Err()` even though `os.RemoveAll` takes
+  no context.
+- **`Close/RemoveAll`** checks that calls after `Close` return
+  `fs.ErrFileSystemClosed`.
+
+Your native implementation must match the emulation's observable behavior —
+including treating a missing path as a no-op (not an error), which
+`os.RemoveAll` already satisfies.
 
 The rule for what to implement next: **implement an optional interface only
 when you can beat the emulation.** Good candidates for a real backend:
@@ -499,7 +516,7 @@ What you learned:
 - **The contract is about errors.** Wrap `os.ErrNotExist` and `os.ErrExist`,
   return `fs.ErrIsDirectory` and `fs.ErrDirectoryNotEmpty` for the directory
   cases, `fs.ErrFileSystemClosed` after `Close`, return the context error,
-  honour the callback's error.
+  honor the callback's error.
 - **`New` doesn't register.** The caller registers with `fs.Register`, and
   `Close` unregisters.
 - **`var _ fs.XFileSystem = new(T)`** turns interface mistakes into compile
@@ -513,5 +530,5 @@ What you learned:
 - [Run the conformance suite](howto-run-the-conformance-suite.md) — read-only backends, Docker gating, config options
 - [fsimpl reference](reference-fsimpl.md) — the implementer helpers
 - [Optional interfaces and emulation](explanation-optional-interfaces.md) — why this design works
-- Read a real backend: `webdavfs` is standard library only and a good size to
-  study
+- Read a real backend: `webdavfs` is standard library only (outside tests) and
+  a good size to study

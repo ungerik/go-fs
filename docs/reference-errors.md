@@ -19,8 +19,8 @@ case errors.Is(err, os.ErrNotExist):
     // missing, on any backend
 case errors.Is(err, fs.ErrIsDirectory{}):
     // the file is a directory
-case errors.Is(err, fs.ErrReadOnlyFileSystem):
-    // wrong direction
+case errors.Is(err, fs.ErrWriteOnlyFileSystem):
+    // wrong direction (e.g. zipfs.Writer or tarfs.Writer)
 case errors.Is(err, errors.ErrUnsupported):
     // this backend can't do it
 case err != nil:
@@ -59,10 +59,10 @@ compared directly or with `errors.Is`.
 | `ErrEmptyPath`             | `empty file path`                       | An operation is called with an empty path.         |
 | `ErrFileSystemsDoNotMatch` | `file systems do not match`             | `File.RelPathOf` or `File.CreateSymbolicLink` with files of two different file systems. |
 | `ErrAlreadyRegistered`     | `file system prefix already registered` | `Register` finds another file system registered for the prefix or one of the prefix aliases. |
-| `ErrUnmarshalJSON`         | `can't unmarshal JSON`                  | `ReadJSON` fails to unmarshal.                     |
-| `ErrMarshalJSON`           | `can't marshal JSON`                    | `WriteJSON` or `WriteJSONIndent` fails to marshal. |
-| `ErrUnmarshalXML`          | `can't unmarshal XML`                   | `ReadXML` fails to unmarshal.                      |
-| `ErrMarshalXML`            | `can't marshal XML`                     | `WriteXML` or `WriteXMLIndent` fails to marshal.   |
+| `ErrUnmarshalJSON`         | `can't unmarshal JSON`                  | `File.ReadJSON` or `MemFile.ReadJSON` fails to unmarshal. |
+| `ErrMarshalJSON`           | `can't marshal JSON`                    | `File.WriteJSON`, `File.WriteJSONIndent`, `MemFile.WriteJSON`, `MemFile.WriteJSONIndent`, `NewMemFileWriteJSON`, or `NewMemFileWriteJSONIndent` fails to marshal. |
+| `ErrUnmarshalXML`          | `can't unmarshal XML`                   | `File.ReadXML` or `MemFile.ReadXML` fails to unmarshal. |
+| `ErrMarshalXML`            | `can't marshal XML`                     | `File.WriteXML`, `File.WriteXMLIndent`, `MemFile.WriteXML`, `MemFile.WriteXMLIndent`, `NewMemFileWriteXML`, or `NewMemFileWriteXMLIndent` fails to marshal. |
 
 The read-only and write-only errors are wrapped with the `Name()` of the file
 system, so the message reads `memory file system: file system is read-only`.
@@ -108,8 +108,9 @@ nothing; check them with `errors.Is(err, fs.ErrIsDirectory{})`,
 `errors.Is(err, fs.ErrDirectoryNotEmpty{})`.
 
 The messages name the file: the URI of a `File` with its password redacted
-(and without the query for `URIFileSystem` files, which can carry signatures),
-the `FileName` of a `MemFile`, the `Name` of other readers:
+(and without any query or fragment `?#` for `URIFileSystem` files, which can
+carry signatures or tokens), the `FileName` of a `MemFile`, or the `Name` of
+other readers:
 
 ```
 file does not exist: mem://fixtures/missing.txt
@@ -117,26 +118,21 @@ file is a directory: file:///srv/data
 directory is not empty: sftp://user@host/home/user/dir
 ```
 
-The password is also redacted from a URI that is not a valid URL,
-like one with a file named `100%.txt` or a password containing `/`,
-from a URI like `ftp://user:123/x@host/file` that `url.Parse` reads
-as the host `user` with the port `123`, and from a URI like
-`ftp://user:S3cr@et/Pw@host/file` that `url.Parse` reads as the host `et`.
-An `@` in the path of a URI with a password can't be told apart from one
-of the password, so `ftp://user:secret@host/me@example.com` is named as
-`ftp://user:xxxxx@example.com`, see `fsimpl.RedactURI`.
+Passwords are also redacted from malformed URIs (such as passwords containing
+`/`, `?`, `#`, or `@`, or invalid escapes) via
+[fsimpl.RedactURI](reference-fsimpl.md#password-redaction).
 
 ### Constructors
 
 ```go
-fs.NewErrDoesNotExist(file)        // for a File or another FileReader
-fs.NewErrPathDoesNotExist(path)    // for a name or path that is not a File
-fs.NewErrPermission(file)
-fs.NewErrAlreadyExists(file)
-fs.NewErrIsDirectory(file)
-fs.NewErrIsNotDirectory(file)
-fs.NewErrDirectoryNotEmpty(file)
-fs.NewErrUnsupported(fileSystem, "Touch of an existing file")
+func NewErrDoesNotExist(file FileReader) ErrDoesNotExist
+func NewErrPathDoesNotExist(path string) ErrDoesNotExist
+func NewErrPermission(file FileReader) ErrPermission
+func NewErrAlreadyExists(file FileReader) ErrAlreadyExists
+func NewErrIsDirectory(file FileReader) ErrIsDirectory
+func NewErrIsNotDirectory(file FileReader) ErrIsNotDirectory
+func NewErrDirectoryNotEmpty(file FileReader) ErrDirectoryNotEmpty
+func NewErrUnsupported(fileSystem FileSystem, operation string) ErrUnsupported
 ```
 
 The file constructors take a `FileReader`, so a `File` or a `MemFile`.
@@ -175,22 +171,27 @@ err := fs.RemoveErrDoesNotExist(file.Remove())
 
 ## Serving errors over HTTP
 
-`ErrDoesNotExist` and `ErrPermission` implement `http.Handler`, so an error can
-be served directly:
+`ErrDoesNotExist` and `ErrPermission` implement `http.Handler`, so those typed
+errors can be served directly. For handlers that must map errors from **every**
+backend (including backends that wrap `os.ErrNotExist` or `os.ErrPermission`
+directly without using the typed structs), check with `errors.Is` — the same
+way `fs.ServeFileHTTP` does:
 
 ```go
 func handler(w http.ResponseWriter, r *http.Request) {
     data, err := fs.File("/srv/data/report.pdf").ReadAll(r.Context())
     if err != nil {
-        var notExist fs.ErrDoesNotExist
-        if errors.As(err, &notExist) {
-            notExist.ServeHTTP(w, r) // 404
-            return
+        switch {
+        case errors.Is(err, os.ErrNotExist), errors.Is(err, fs.ErrIsDirectory{}):
+            http.NotFound(w, r) // 404
+        case errors.Is(err, os.ErrPermission):
+            http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden) // 403
+        default:
+            http.Error(w, "read failed", http.StatusInternalServerError)
         }
-        http.Error(w, "read failed", http.StatusInternalServerError)
         return
     }
-    w.Write(data)
+    _, _ = w.Write(data)
 }
 ```
 
@@ -204,6 +205,7 @@ Summary of the contract every backend follows:
 | Condition                          | Check                                         |
 | ---------------------------------- | --------------------------------------------- |
 | File does not exist                | `errors.Is(err, os.ErrNotExist)`              |
+| Permission denied                  | `errors.Is(err, os.ErrPermission)`            |
 | `MakeDir` on an existing path      | `errors.Is(err, os.ErrExist)`                 |
 | `Move` onto an existing directory  | `errors.Is(err, os.ErrExist)`                 |
 | Read or write of a directory       | `errors.Is(err, fs.ErrIsDirectory{})`         |
@@ -217,7 +219,7 @@ Summary of the contract every backend follows:
 | Empty path                         | `errors.Is(err, fs.ErrEmptyPath)`             |
 | Use after `Close`                  | `errors.Is(err, fs.ErrFileSystemClosed)`      |
 | Backend can't do the operation     | `errors.Is(err, errors.ErrUnsupported)`       |
-| Context cancelled                  | `errors.Is(err, context.Canceled)`            |
+| Context canceled                   | `errors.Is(err, context.Canceled)`            |
 
 ## Related
 

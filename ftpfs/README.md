@@ -20,267 +20,251 @@ go get unger.software/go-fs unger.software/go-fs/ftpfs
 
 ```go
 import (
-    "context"
+	"context"
 
-    "unger.software/go-fs"
-    "unger.software/go-fs/ftpfs"
+	"unger.software/go-fs"
+	"unger.software/go-fs/ftpfs"
 )
 
 func main() {
-    ctx := context.Background()
+	ctx := context.Background()
 
-    free, err := ftpfs.EnsureRegistered(
-        ctx,
-        "ftps://user@example.com",            // [ftp[s]://][user[:password]@]host[:port]
-        &ftpfs.Options{Password: "secret"}, // nil uses the defaults
-    )
-    if err != nil {
-        panic(err)
-    }
-    defer free()
+	free, err := ftpfs.EnsureRegistered(
+		ctx,
+		"ftps://user@example.com",          // [ftp[s]://][user[:password]@]host[:port]
+		&ftpfs.Options{Password: "secret"}, // nil uses the defaults
+	)
+	if err != nil {
+		panic(err)
+	}
+	defer free()
 
-    // Use it like any other go-fs file system
-    file := fs.File("ftps://user@example.com/pub/notes.txt")
+	// Use it like any other go-fs file system
+	file := fs.File("ftps://user@example.com/pub/notes.txt")
 
-    err = file.WriteAllString(ctx, "Hello, FTP!")
-    content, err := file.ReadAllString(ctx)
-    files, err := file.Dir().ListDirMax(ctx, -1, "*.txt")
+	if err := file.WriteAllString(ctx, "Hello, FTP!"); err != nil {
+		panic(err)
+	}
+	content, err := file.ReadAllString(ctx)
+	if err != nil {
+		panic(err)
+	}
+	files, err := file.Dir().ListDirMax(ctx, -1, "*.txt")
+	if err != nil {
+		panic(err)
+	}
+	_, _ = content, files
 }
 ```
 
 - `Dial(ctx, address, opts)` returns a file system without registering it.
-- `DialAndRegister(ctx, address, opts)` registers it so `fs.File` values
-  with its prefix work, and returns only an error. It fails with
-  `fs.ErrAlreadyRegistered` if the prefix is taken.
-- `EnsureRegistered(ctx, address, opts)` shares one file system per URI
-  prefix between callers with reference counting and returns a `free`
-  function instead of `Close`.
+- `DialAndRegister(ctx, address, opts)` registers it so `fs.File` values with
+  its prefix work, and returns only an error (`fs.ErrAlreadyRegistered` if the
+  prefix is taken).
+- `EnsureRegistered(ctx, address, opts)` shares one file system per URI prefix
+  between callers with reference counting and returns a `free` function
+  instead of requiring `Close`.
 
 File URIs have the form `ftp://user@host:port/path` or
-`ftps://user@host:port/path`. The port is omitted if it is 21, and
-`ftp://user@host:21/path` is accepted as well. `ftpFS.ID()` is the URI
-prefix of the connection (`ftp://user@host`). URIs, `FileInfo.File`,
-error messages and `String()` never contain the password. There is no file
-system for the bare `ftp://` and `ftps://` prefixes, so a URI with a
-password like `ftp://user:secret@host/path` doesn't resolve: dial the
-address `ftp://user:secret@host` and use URIs without the password.
+`ftps://user@host:port/path`. The default port `21` is omitted from the prefix
+and both `ftp://user@host:21/path` and `ftps://user@host:21/path` are accepted
+as aliases for explicit TLS / plain FTP (implicit TLS on port `990` keeps
+`:990` in the prefix). `ID()` is the URI prefix of the connection (for example
+`ftp://user@host`). URIs, `FileInfo.File`, error messages, and `String()`
+never contain the password. There is no file system for the bare `ftp://` and
+`ftps://` prefixes, so a URI with a password like `ftp://user:secret@host/path`
+does not resolve: dial `ftp://user:secret@host` and address files without the
+password.
 
-A `/`, `?` or `#` in the username or password of an address must be
-percent-encoded (`%2F`, `%3F`, `%23`). A path in the address is ignored,
-but an `@` in it must be percent-encoded too (`%40`): an address with an
-`@` after the host is rejected, because that `@` can end a password with
+A `/`, `?`, or `#` in the username or password of an address must be
+percent-encoded (`%2F`, `%3F`, `%23`). A path in the address is ignored, but
+an `@` in it must be percent-encoded too (`%40`): an address with an `@` after
+the host is rejected, because that `@` could terminate a password containing
 an unencoded `/`.
+
+### Options
+
+A `nil` `*Options` uses the zero values:
+
+| Field | Meaning | Zero value |
+|---|---|---|
+| `Username`, `Password` | FTP login credentials; override user info in the address | taken from address (or anonymous login if empty) |
+| `Credentials` | `CredentialsCallback` returning username and password on dial, reconnect, `OpenReader`, and `LIST` connections | not used |
+| `TLSConfig` | TLS config for `ftps://`; fills in `ServerName` and a `ClientSessionCache` if missing | default config (TLS 1.2+, verifies dialed host) |
+| `InsecureSkipVerify` | disables server certificate verification, even with a custom `TLSConfig` | `false` |
+| `Timeout` | limits TCP connect, TLS handshake, greeting, login, and data-connection TCP connect | `30 s` |
+| `DialContext` | custom dialer for control and data connections (for example through a proxy) | `net.Dialer` |
+| `DisableEPSV` | skips EPSV (RFC 2428) and uses PASV immediately | `false` (tries EPSV, falls back to PASV) |
+| `AllowBackslashInNames` | allows `\` in paths and symlink targets (for Unix servers that store `\` in names) | `\` returns an error wrapping `os.ErrInvalid` |
+| `DebugOut` | receives the FTP protocol log (with the `PASS` argument masked as `****`) | no logging |
 
 ### Credentials
 
 `Options.Username` and `Options.Password` override the user info of the
-address. `Options.Credentials` is a `CredentialsCallback` that is called
-instead by every `Dial`, `DialAndRegister` and `EnsureRegistered` call, for
-every reconnect, for the dedicated connection of every `OpenReader` and for
-the connections that `Remove` and `RemoveAll` dial for `LIST`, so it should
-be cheap or cache its result, and return the same user every time: the
-connections for `LIST` resolve relative paths against the login directory of
-their user and must see the same files as the connection of the operation.
-`ftpfs.Password` and `ftpfs.UsernameAndPassword` are simple callbacks.
-Without a username the login is anonymous as defined for `ftp://` URLs by
-RFC 1738: the user `anonymous` with `Options.Password` (customarily an e-mail
-address) or `anonymous`, and the URI prefix has no user
-(`ftp://example.com`).
+address. `Options.Credentials` is a `CredentialsCallback` invoked instead on
+every `Dial`, `DialAndRegister`, and `EnsureRegistered` call, on every
+reconnect, on the dedicated connection of every `OpenReader`, and on auxiliary
+`LIST` connections used by `Remove`/`RemoveAll`. Keep it cheap or cached, and
+return the same user every time so relative paths resolve against the same
+login directory. `ftpfs.Password` and `ftpfs.UsernameAndPassword` provide
+simple constant callbacks.
 
-Paths and credentials with CR, LF or NUL characters are rejected with an
-error wrapping `os.ErrInvalid`, because they would inject FTP commands.
+Without a username, login is anonymous per RFC 1738: username `anonymous` with
+`Options.Password` (customarily an email address) or `anonymous`, and the URI
+prefix omits the user (`ftp://example.com`).
+
+Paths and credentials containing CR, LF, or NUL characters are rejected with
+an error wrapping `os.ErrInvalid` to prevent FTP command injection.
 
 ### TLS
 
-`ftp://` is plain FTP. `ftps://` uses explicit TLS (`AUTH TLS`) on port 21
+`ftp://` uses plain FTP. `ftps://` uses explicit TLS (`AUTH TLS`) on port 21
 by default and implicit TLS when the port is 990. The server certificate is
-verified for the dialed host unless `Options.InsecureSkipVerify` is set.
-The data connections resume the TLS session of the control connection,
-which servers like vsftpd (`require_ssl_reuse`) and FileZilla Server
-require; a `ClientSessionCache` is added to a `TLSConfig` without one.
+verified for the dialed host unless `Options.InsecureSkipVerify` is set. Data
+connections resume the TLS session of the control connection, as required by
+servers like `vsftpd` (`require_ssl_reuse`) and FileZilla Server; a
+`ClientSessionCache` is added automatically if `TLSConfig` does not set one.
 
 ```go
 ftpFS, err := ftpfs.Dial(ctx, "ftps://user@example.com", &ftpfs.Options{
-    Password:    "secret",
-    TLSConfig:   &tls.Config{MinVersion: tls.VersionTLS13},
-    Timeout:     10 * time.Second, // dial, TLS handshake, greeting and login
-    DialContext: proxyDialer.DialContext,
-    DebugOut:    os.Stderr, // FTP protocol log, the password is replaced by ****
+	Password:    "secret",
+	TLSConfig:   &tls.Config{MinVersion: tls.VersionTLS13},
+	Timeout:     10 * time.Second, // dial, TLS handshake, greeting, and login
+	DialContext: proxyDialer.DialContext,
+	DebugOut:    os.Stderr, // FTP protocol log; password is masked as ****
 })
+if err != nil {
+	return err
+}
+defer ftpFS.Close()
 ```
 
 ### Data connections
 
-Data connections use EPSV (RFC 2428) and fall back to PASV if the server
-rejects it; `Options.DisableEPSV` uses PASV right away. Either way they go
-to the host of the control connection with the port of the server's reply,
-never to the address of a PASV reply, which could point to another or an
-internal host.
+Data connections try EPSV (RFC 2428) first and fall back to PASV if the server
+rejects it; set `Options.DisableEPSV` to use PASV directly. In both modes,
+data connections always connect to the control connection's host with the port
+from the server's reply, ignoring any IP address returned in a PASV response.
 
-### Connections, retries and cancellation
+### Connections, retries, and cancellation
 
-A dialed file system keeps one control connection that is used by one
-operation at a time. If it breaks, the next operation reconnects. An operation
-that failed because the connection broke is retried once on a new connection,
-but only if nothing was changed on the server yet: after an `APPE`, `DELE`,
-`MKD`, `RMD` or `RNTO` command was sent, the operation returns the connection
-error ("may have been executed") instead of running the command twice, because
-only its reply may have been lost. `RemoveAll` is retried, because repeating
-it removes nothing that should be kept. Before such a command, an idle
-connection is checked with `NOOP`, so a connection that the server closed
-while it was idle is replaced first.
+A dialed file system maintains one control connection shared sequentially
+across operations. If it drops, the next operation reconnects. An operation
+interrupted by a broken connection is retried once on a new connection only if
+no server state was mutated yet: once `APPE`, `DELE`, `MKD`, `RMD`, or `RNTO`
+has been sent, the connection error is returned ("may have been executed")
+rather than risking duplicate execution. `RemoveAll` is retried because
+repeating it is safe. Before mutating commands, an idle connection is probed
+with `NOOP` so dead connections are replaced first.
 
-`OpenReader` dials a dedicated connection for the transfer, so a streaming
-read never blocks other operations. `RemoveAll` of a directory on a server
-with MLST support, and `Remove` and `RemoveAll` of a path that MLST reports
-as missing if `DELE` fails, dial a second connection for `LIST` while they
-run. It follows the context of the operation and `Close`, and if it breaks,
-like when the server closed it while it was idle, it is dialed again once
-for the listing, see **Symbolic links** below.
+`OpenReader` dials a dedicated connection so streaming reads never block other
+operations. `Remove` and `RemoveAll` may also dial a short-lived second
+connection for `LIST` on MLST-capable servers (see
+[Symbolic links](#symbolic-links)).
 
-Operations with a `context.Context` are aborted when the context is done.
-`Close` unregisters the file system, aborts running operations, reconnects
-and open readers, and afterwards every method returns
-`fs.ErrFileSystemClosed`.
+Operations taking a `context.Context` abort when the context is canceled.
+`Close` unregisters the file system, aborts active operations, reconnects, and
+open readers, after which every method returns `fs.ErrFileSystemClosed`.
 
 ## How FTP concepts map to the file system
 
-- **Paths.** The server's paths, separator `/`. Listings are parsed by the FTP
-  client library, so what a server reports about modification times and sizes
-  is what the `FileInfo` contains. A path with a backslash is an error
-  wrapping `os.ErrInvalid` unless `Options.AllowBackslashInNames` is set: for
-  the separator `/` the backslash is part of a name, but a server on Windows
-  (IIS, FileZilla Server) takes it for a separator and resolves `..`, so a
-  name like `..\x` from a `SubFileSystem` or `CopyRecursive` would reach a
-  file outside of its directory. Set the option only for servers that store
-  backslashes in names, like servers on Unix. A path with a CR, LF or NUL
-  character, which would inject another FTP command, is an error wrapping
-  `os.ErrInvalid` too. The file system implements `fs.ValidateNameFileSystem`
-  with these rules and rejects new names that are not valid UTF-8, which
-  servers in the UTF8 mode of RFC 2640, which the client turns on, expect,
-  so a copy or move into it fails before it writes anything.
-- **Native operations.** `ReadAll`, `WriteAll`, `Append`,
-  `OpenAppendWriter`, `OpenReadWriter`, `Touch`, `RemoveAll`,
-  `ListDirRecursive` and `Move` are native; everything else uses the generic
-  emulation of the `fs` package. Writers buffer the data in memory and
-  store it with one `STOR` or `APPE` in `Close`; they implement
-  `fs.WriteAborter`.
-- **Move.** Servers differ in what a rename onto an existing path does, so
-  `Move` checks the destination first: an existing directory is an error
-  wrapping `os.ErrExist`, an existing file is replaced, a directory can't
-  replace a file (`fs.ErrIsNotDirectory`), and a directory can't be moved
-  into itself (`os.ErrInvalid`). If the server refuses to rename onto an
-  existing file, that file is renamed to a temporary `.gofs-replaced-*` name
-  in its directory and only deleted after the source took its place, or
-  renamed back if the rename fails again. An error that leaves it at the
-  temporary name contains that name.
-- **Permissions.** FTP has no portable permission model. The reported
-  permissions are the constants `ftpfs.DefaultPermissions` /
-  `ftpfs.DefaultDirPermissions`, and `SetPermissions` is not supported.
-- **Symbolic links.** Servers without MLST support list links like
-  `ls -l` with their target. `Stat` follows such a link like `os.Stat`:
-  it resolves the listed target relative to the directory of the link and
-  describes the file or directory it points to, with `IsSymlink` set; a
-  dangling link wraps `os.ErrNotExist`. `ListDir` and `ListDirRecursive`
-  describe a link itself, with `IsSymlink` set and neither `IsDir` nor
-  `IsRegular`, `ListDirRecursive` follows only a link at the listed path,
-  and `Remove`, `RemoveAll` and `Move` act on the link itself. The FTP
-  client library cuts the line of a link at the first ` -> ` into its name
-  and its target, so `ListDir` and `ListDirRecursive` name the link
-  `a -> b` `a`, and `RemoveAll` of a directory with such a link fails.
-  `Stat`, `Remove`, `RemoveAll` and `Move` find the link `a -> b`, but they
-  also take the link `a` to `b -> c` for a link `a -> b` to `c`, because
-  both have the same line. Servers
-  among them that expand glob characters in the path argument of `LIST`,
-  like wu-ftpd and ProFTPD with `UseGlobbing` but without `mod_facts`
-  (which provides MLST), would list another directory for a path with `*`,
-  `?` or `[`, so `ftpfs` lists such a path, and a relative path that begins
-  with `-`, after a `CWD` to it with `LIST` without a path argument, and
-  changes back to the working directory after the login, two more round
-  trips. `RemoveAll` refuses a directory
-  whose name its listing lists more than once, like for a file whose name
-  contains a line feed followed by a forged line. Servers among them that
-  hide the names that begin with a dot from `LIST`, like vsftpd with
-  `force_dot_files=NO` (its default), hide them from `ftpfs` too: `Stat`
-  reports such a file as missing, `ListDir`, `ListDirRecursive` and copies
-  skip it, and `RemoveAll` of its directory fails, and a link hidden that way
-  doesn't count against a forged line with its name, so `RemoveAll` can
-  delete the files it points to: set `force_dot_files=YES` on such servers.
-  A server
-  whose LIST lists a link itself like `ls -l` instead of the directory it
-  points to is supported: `ListDir` and `ListDirRecursive` of a link to a
-  directory list the directory. Servers with MLST support describe a link
-  with the facts of its target or with a type that the FTP client library
-  reads as a file, so their links look like files and directories:
-  `ListDirRecursive` lists the files below a link to a directory.
-  `RemoveAll` still deletes such a link itself, because it tries `DELE`
-  for a directory before it deletes its content. If `DELE` fails, like for
-  a link that the server refuses to delete, `RemoveAll` deletes the content
-  only if `LIST` of the parent directory, which these servers answer like
-  `ls -l`, lists the path once and as a directory, and returns an error
-  otherwise; the FTP client library lists with `MLSD` on these servers, so
-  `RemoveAll` of a directory dials a second connection for `LIST`. For
-  every directory it changes to the parent directory with `CWD` and sends
-  `LIST` without a path argument, because servers like ProFTPD with
-  `UseGlobbing` and Pure-FTPd expand glob characters like `[` in that
-  argument. No listing is kept for the next directory, so a directory that
-  another client replaced with a link while `RemoveAll` removed the
-  directories next to it is not deleted through; a replacement in the time
-  from the `LIST` until the content is deleted, at least one round trip,
-  goes unnoticed. The client
-  library sends `LIST -a`, and servers that don't parse the options of
-  `LIST` take `-a` for a path and list the entry `-a` of the directory
-  instead, so `RemoveAll` doesn't use the listing of a directory that has an
-  entry named `-a`, which it checks with `MLST` after every listing, and
-  fails for the directories in such a directory. The client library drops
-  a `LIST` line that it can't parse without an error, like the line of
-  a FIFO, a device or a socket, or one whose year doesn't have four digits,
-  which a client that can write into the directory and set the modification
-  time of its link could use to hide the link's line. So `RemoveAll` counts
-  the lines of the listings that tell a directory from a link, on servers
-  with MLST support the listing of the parent of every directory whose
-  `DELE` failed and on servers without it the listing of every directory
-  it removes, and fails if the library dropped one, other than an empty
-  line or the `total N` line of `ls -l`. On servers without MLST support
-  the listing of the parent directory, which tells whether the passed path
-  itself is a directory, is not counted. FTP servers on Windows (IIS with
-  listings in the DOS format, and FileZilla Server or IIS with listings in
-  the Unix format, which list junctions and links to directories as
-  directories) and ProFTPD with `ShowSymlinks off` list a link to a
-  directory as a directory with `LIST` too, so `RemoveAll` can't tell them
-  apart there and deletes the files that such a link points to, as before
-  v1.0. `Remove` of a link to a directory fails like for a
-  directory and deletes nothing, and `Move` onto such a link is refused
-  with an error wrapping `os.ErrExist`. A dangling link looks missing to
-  `Stat`, because MLST follows links, but `Remove` and `RemoveAll` delete
-  it and `Move` renames it. If the server refuses to delete it, `Remove`
-  and `RemoveAll` return the error of `DELE` if `LIST` of the parent
-  directory lists the path, and report it as missing otherwise, also if the
-  directory can't be listed, unlike the directory check of `RemoveAll`,
-  which fails without a listing. FTP has no command to create a link, so
-  `ftpfs` doesn't implement `fs.SymbolicLinkFileSystem`:
-  `fs.CopyRecursive` copies a link to a file as a file and fails with an
-  error wrapping `errors.ErrUnsupported` for a link to a directory before
-  it writes anything.
+- **Paths.** Server paths use `/` as separator. Listings are parsed by
+  `github.com/jlaffaye/ftp`, so reported sizes and modification times reflect
+  what the server sends.
+  - Backslashes return an error wrapping `os.ErrInvalid` unless
+    `Options.AllowBackslashInNames` is set, preventing traversal (`..\x`) on
+    Windows FTP servers (IIS, FileZilla Server). Enable it only for Unix
+    servers that store literal backslashes in filenames.
+  - CR, LF, and NUL bytes wrap `os.ErrInvalid`.
+  - `fs.ValidateNameFileSystem` enforces these rules plus valid UTF-8 (matching
+    RFC 2640 UTF8 mode), so copies or moves into FTP fail before writing
+    anything.
+- **Native operations.** `ReadAll`, `WriteAll`, `Append`, `OpenAppendWriter`,
+  `OpenReadWriter`, `Touch`, `RemoveAll`, `ListDirRecursive`, and `Move` are
+  native; everything else uses the generic emulation of the `fs` package.
+  Writers buffer in memory and send a single `STOR` or `APPE` on `Close`; they
+  implement `fs.WriteAborter`.
+- **Move.** Because servers differ on overwriting during `RNTO`, `Move` checks
+  the destination first: an existing directory wraps `os.ErrExist`, an
+  existing file is replaced, a directory cannot replace a file
+  (`fs.ErrIsNotDirectory`), and a directory cannot move into itself
+  (`os.ErrInvalid`). If the server refuses to rename over an existing file,
+  the target is moved aside to a temporary `.gofs-replaced-*` name in the same
+  directory and deleted only after the rename succeeds (or restored on
+  failure; any error leaving it at the temporary name includes that name).
+- **Permissions.** FTP has no portable permission model; reported permissions
+  are `ftpfs.DefaultPermissions` and `ftpfs.DefaultDirPermissions`, and
+  `SetPermissions` is not supported.
 - **Errors.** Missing files wrap `os.ErrNotExist`, reading or writing a
-  directory is an `fs.ErrIsDirectory`, `MakeDir` on an existing path wraps
-  `os.ErrExist`, removing a non-empty directory is an
-  `fs.ErrDirectoryNotEmpty`, and after `Close` every method returns
+  directory returns `fs.ErrIsDirectory`, `MakeDir` on an existing path wraps
+  `os.ErrExist`, removing a non-empty directory returns
+  `fs.ErrDirectoryNotEmpty`, `Remove` and `RemoveAll` of the root directory
+  wrap `os.ErrInvalid`, and after `Close` every method returns
   `fs.ErrFileSystemClosed`.
+
+### Symbolic links
+
+FTP has no command to create symbolic links, so `ftpfs` does not implement
+`fs.SymbolicLinkFileSystem`: `fs.CopyRecursive` copies a link to a file as a
+regular file and fails with an error wrapping `errors.ErrUnsupported` for a
+link to a directory before writing anything.
+
+How existing links on the server behave depends on whether the server supports
+MLST/MLSD:
+
+- **Servers without MLST (`LIST` servers):**
+  - `Stat` follows links like `os.Stat` by resolving the listed target
+    relative to the link's directory (with `IsSymlink` set); dangling links
+    wrap `os.ErrNotExist`.
+  - `ListDir` and `ListDirRecursive` describe links themselves (`IsSymlink`
+    set, neither `IsDir` nor `IsRegular`), following only a link passed as the
+    listed directory itself. `Remove`, `RemoveAll`, and `Move` act on the link
+    itself.
+  - Because `LIST` lines split on the first ` -> `, link names containing
+    ` -> ` cannot be parsed unambiguously.
+  - For paths containing glob characters (`*`, `?`, `[`, `{`, `~`, `\`) or
+    relative paths starting with `-`, `ftpfs` uses `CWD` followed by `LIST`
+    without arguments to avoid server-side glob expansion (e.g., wu-ftpd and
+    ProFTPD with `UseGlobbing`).
+- **Servers with MLST support:**
+  - MLST reports a link using its target's facts (or as a file), so
+    `ListDirRecursive` descends into links to directories, `Remove` of a link
+    to a directory fails like a directory, and `Move` onto one wraps
+    `os.ErrExist`. Dangling links appear missing to `Stat`, but `Remove`,
+    `RemoveAll`, and `Move` still remove or rename them.
+  - `RemoveAll` avoids deleting through a link to a directory by attempting
+    `DELE` first and, if that fails, verifying via `LIST` on a second
+    connection that the entry is an actual directory (and that no `LIST` lines
+    were dropped or duplicated) before recursing.
+  - Servers that also report directory links or junctions as regular
+    directories in `LIST` (Windows IIS, FileZilla Server, or ProFTPD with
+    `ShowSymlinks off`) cannot be distinguished from real directories, so
+    `RemoveAll` deletes the target files through such links.
+- **Hidden dotfiles (`vsftpd`).** Servers that omit dotfiles from `LIST`—such
+  as `vsftpd` with its default `force_dot_files=NO`—hide them from `ftpfs` as
+  well: `Stat` reports them missing, listings and copies skip them, and
+  `RemoveAll` on their parent directory can fail or miss hidden links. Set
+  `force_dot_files=YES` on such servers.
 
 ## Testing
 
-The tests, including the go-fs conformance suite over FTP, over FTPS with
-TLS session reuse, against a server without MLST and against servers that
-list the `.` and `..` entries, run against an in-process FTP server with
-failure hooks, so they need neither Docker nor a network.
+The tests—including the go-fs conformance suite over plain FTP, FTPS with TLS
+session reuse, servers without MLST, and servers listing `.` and `..`—run
+against an in-process FTP server with failure hooks, requiring neither Docker
+nor network access.
 
 Tests against public internet FTP servers only run with
-`GOFS_ONLINE_TESTS=1`.
+`GOFS_ONLINE_TESTS=1`:
 
 ```bash
 go test ./...
 ```
+
+## See also
+
+- [How to connect a remote backend](../docs/howto-connect-a-remote-backend.md)
+- [FileSystem interfaces reference](../docs/reference-filesystem-interfaces.md)
+- [Errors reference](../docs/reference-errors.md)
 
 ## License
 

@@ -5,6 +5,41 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses Go's `vMAJOR.MINOR.PATCH` tag scheme.
 
+## [1.0.1] - 2026-12-11
+
+A patch release updating `golang.org/x/net` for a published Go vulnerability
+advisory and overhauling the repository documentation for clarity and accuracy.
+
+### Changed
+
+- Updated `golang.org/x/net` to `v0.64.0` (and `golang.org/x/crypto` to
+  `v0.60.0`) across `azureblobfs`, `cmd/gofs`, `sftpfs`, `smbfs`, `webdavfs`,
+  and `tools` to address `GO-2026-7051`.
+- Streamlined `README.md` into a concise landing page and API tour with a
+  table of contents, moving the full `ID()` reference table into
+  `docs/reference-filesystem-interfaces.md` and linking directly to each
+  backend README and `docs/` guide.
+- Improved scannability across all `docs/` guides, references, and backend
+  READMEs by adding quick-reference and `Options` tables, splitting long
+  edge-case paragraphs into structured sections, and standardizing cross-links
+  and US English spelling.
+
+### Fixed
+
+- Fixed factual inaccuracies across the documentation and package doc comments
+  (`doc.go`, `fstest/doc.go`), including the `ListDir` signature, backend
+  support matrix cells for `httpfs` and `gitfs`, optional-interface fallback
+  examples, `File.OpenReader` and `fs.File` flag-parsing behavior, `.tar.gz`
+  decompression memory usage, `UnzipToMemFilesMaxSize` limits, `smbfs`
+  `:445` prefix aliases, and `ReadWriteAllSeekCloser.Close` write-back rules.
+- Hardened copy-pasteable HTTP and backend examples: added
+  `http.MaxBytesReader` upload caps and `Content-Type` headers in
+  `multipartfs` examples, replaced raw HTTP 500 error leaks and `errors.As`
+  status checks with `errors.Is` on `os.ErrNotExist`/`os.ErrPermission`,
+  removed inline plaintext password examples from `cmd/gofs/README.md` and
+  `gitfs/README.md`, and guarded legacy `"/"` keys in the `s3fs` v0 migration
+  snippet.
+
 ## [1.0.0] - 2026-12-03
 
 The first stable release of v1, which freezes the v1 API, under the new

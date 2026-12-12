@@ -22,46 +22,55 @@ go get unger.software/go-fs unger.software/go-fs/azureblobfs
 
 ```go
 import (
-    "context"
-    "os"
+	"context"
+	"os"
 
-    "unger.software/go-fs"
-    "unger.software/go-fs/azureblobfs"
+	"unger.software/go-fs"
+	"unger.software/go-fs/azureblobfs"
 )
 
 func main() {
-    ctx := context.Background()
+	ctx := context.Background()
 
-    blobFS, err := azureblobfs.NewFromConnectionString(
-        ctx,
-        os.Getenv("AZURE_STORAGE_CONNECTION_STRING"),
-        "assets", // container name
-        nil,      // or &azureblobfs.Options{ReadOnly: true}
-    )
-    if err != nil {
-        panic(err)
-    }
-    // Files resolve to their file system with the registry
-    err = fs.Register(blobFS)
-    if err != nil {
-        panic(err)
-    }
-    defer blobFS.Close() // Also unregisters it
+	blobFS, err := azureblobfs.NewFromConnectionString(
+		ctx,
+		os.Getenv("AZURE_STORAGE_CONNECTION_STRING"),
+		"assets", // container name
+		nil,      // or &azureblobfs.Options{ReadOnly: true}
+	)
+	if err != nil {
+		panic(err)
+	}
+	defer blobFS.Close() // also unregisters it
 
-    // Use it like any other go-fs file system
-    file := blobFS.RootDir().Join("images", "logo.png")
+	// Register it so that fs.File URIs resolve to this file system
+	if err := fs.Register(blobFS); err != nil {
+		panic(err)
+	}
 
-    err = file.WriteAll(ctx, logo)
-    data, err := file.ReadAll(ctx)
-    files, err := file.Dir().ListDirMax(ctx, -1, "*.png")
+	// Use it like any other go-fs file system
+	file := blobFS.RootDir().Join("images", "logo.png")
+
+	if err := file.WriteAll(ctx, logo); err != nil {
+		panic(err)
+	}
+	data, err := file.ReadAll(ctx)
+	if err != nil {
+		panic(err)
+	}
+	files, err := file.Dir().ListDirMax(ctx, -1, "*.png")
+	if err != nil {
+		panic(err)
+	}
+	_, _ = data, files
 }
 ```
 
 - `New(ctx, client, opts)` takes a configured `*container.Client`, which is
-  the way to use managed identities, SAS tokens or any other credential type
-  the Azure SDK supports. It doesn't register the file system.
+  the way to use managed identities, SAS tokens, or any other credential type
+  the Azure SDK supports. It does not register the file system.
 - `NewFromConnectionString(ctx, connectionString, container, opts)` builds
-  the container client from a connection string, like `New` it doesn't
+  the container client from a connection string. Like `New`, it does not
   register the file system.
 - `NewAndRegister(ctx, client, opts)` creates and registers it in one step
   and returns only an error, wrapping `fs.ErrAlreadyRegistered` if another
@@ -69,154 +78,152 @@ func main() {
 
 ```go
 client, err := container.NewClient(
-    "https://myaccount.blob.core.windows.net/assets",
-    credential, // e.g. from azidentity.NewDefaultAzureCredential
-    nil,
+	"https://myaccount.blob.core.windows.net/assets",
+	credential, // e.g. from azidentity.NewDefaultAzureCredential
+	nil,
 )
-err = azureblobfs.NewAndRegister(ctx, client, nil)
-```
-
-### Options
-
-```go
-&azureblobfs.Options{
-    ReadOnly:           true, // writes return fs.ErrReadOnlyFileSystem
-    SkipContainerCheck: true, // New sends no request
-    DeleteSnapshots:    true, // Remove, RemoveAll and Move delete blob snapshots too
+if err != nil {
+	return err
+}
+if err := azureblobfs.NewAndRegister(ctx, client, nil); err != nil {
+	return err
 }
 ```
 
-Unless `SkipContainerCheck` is set, `New` lists one blob to verify that the
-container exists and can be listed. That works with account keys, Entra ID
-roles and SAS tokens with the list permission, also container SAS tokens,
-which don't allow reading the container properties that v0 requested.
-Set it for credentials without the list permission, like an upload-only SAS;
-writes then skip their directory check, which needs a listing too.
-
-Azure refuses to delete a blob that has snapshots unless they are deleted
-with it. By default the file system keeps such a blob: `Remove` returns an
-error wrapping `azureblobfs.ErrSnapshotsPresent`, and `RemoveAll` first lists
-the tree with its snapshots and returns that error before it deletes
-anything (a snapshot that another client creates after that listing still
-stops `RemoveAll` with the same error, after it deleted some blobs). `Move`
-and `Rename` within the container copy the blobs server-side, without their
-snapshots, and delete the source: they check for snapshots before they copy
-anything, fail the same way and leave the source and the destination
-untouched. A move to another file system copies first and fails when it
-deletes the source. Set `DeleteSnapshots` to delete the snapshots together
-with the blobs; deleted snapshots are gone unless soft delete is enabled for
-the storage account.
-
 File URIs have the form `azblob://<host>/<container>/<blob name>`, for
 example `azblob://myaccount.blob.core.windows.net/assets/images/logo.png`.
-The query of the container URL, like a SAS token, is not part of the URIs,
-and the file system removes URL queries and SAS signatures from the
-messages of the errors it returns, so they don't leak into logs.
-`Name()` is `"Azure Blob Storage"`, `ID()` the prefix without the scheme.
+URL queries (such as SAS tokens) are never part of file URIs, and the file
+system strips URL queries and SAS signatures from error messages so secrets
+do not leak into logs. `Name()` is `"Azure Blob Storage"` and `ID()` is the
+prefix without the scheme.
+
+### Options
+
+A `nil` `*Options` uses the zero values:
+
+| Field | Meaning | Zero value |
+|---|---|---|
+| `ReadOnly` | makes every write operation return `fs.ErrReadOnlyFileSystem` | `false` (read/write) |
+| `SkipContainerCheck` | skips the startup listing check in `New` (and directory-collision checks on write) | `false` (`New` lists one blob to verify access) |
+| `DeleteSnapshots` | lets `Remove`, `RemoveAll`, and `Move` delete blob snapshots together with their base blobs | `false` (fails with `azureblobfs.ErrSnapshotsPresent`) |
+
+**Container check.** Unless `SkipContainerCheck` is set, `New` lists one blob
+to verify that the container exists and can be listed. This works with account
+keys, Entra ID roles, and SAS tokens with list permission (including
+container-scoped SAS tokens, which do not allow reading container properties).
+Set `SkipContainerCheck` for credentials without list permission, such as an
+upload-only SAS; writes then also skip their directory check, which requires
+listing.
+
+**Snapshots.** Azure refuses to delete a blob that has snapshots unless they
+are deleted with it:
+
+- By default (`DeleteSnapshots: false`), `Remove` returns an error wrapping
+  `azureblobfs.ErrSnapshotsPresent`. `RemoveAll` lists the tree with snapshots
+  first and returns that error before deleting anything (a snapshot created
+  concurrently after that listing still stops `RemoveAll` with the same error).
+- `Move` and `Rename` within the container check for snapshots before copying
+  anything and leave both source and destination untouched if snapshots are
+  present. A cross-filesystem move copies first and fails when deleting the
+  source.
+- With `DeleteSnapshots: true`, snapshots are deleted together with their
+  blobs; deleted snapshots cannot be recovered unless soft delete is enabled
+  on the storage account.
 
 ## How Azure Blob concepts map to the file system
 
-- **Paths and blob names.** File system paths are rooted
-  (`/images/logo.png`), blob names are not (`images/logo.png`). Blobs that
-  no path maps to, because their name starts with a slash or contains an
-  empty element (`/x.txt`, `images//x.png`), are skipped by the listings.
-  The file system implements `fs.ValidateNameFileSystem`, so a copy or move
-  into it fails before it writes anything at a name that is not valid UTF-8,
-  contains a backslash, which Blob Storage takes for a separator, or
-  a control character, which the XML of a listing can't hold, ends with a
-  dot, which Blob Storage removes, or is longer than 1024 characters. The
-  service checks the 1024 characters of a whole blob name only when it is
-  written.
-- **Directories.** Blob Storage has no directories. A blob name prefix with
+- **Paths and blob names.** File system paths are rooted (`/images/logo.png`),
+  whereas blob names are not (`images/logo.png`). Blobs that no clean path
+  maps to (leading slash or empty segments like `/x.txt` or `images//x.png`)
+  are skipped by listings. The file system implements
+  `fs.ValidateNameFileSystem`, so a copy or move into it fails before writing
+  anything if a name is not valid UTF-8, contains a backslash (which Blob
+  Storage treats as a separator) or a control character (invalid in listing
+  XML), ends with a dot (which Blob Storage strips), or exceeds 1024
+  characters. The service enforces the 1024-character limit on the full blob
+  name on write.
+- **Directories.** Blob Storage has no real directories. Any blob prefix with
   at least one blob below it is an implicit directory. `MakeDir` creates a
-  zero-byte marker blob with a trailing slash so empty directories exist
-  too; `Stat`, `ListDir` and `Remove` treat both the same way. `MakeDir` on
-  an existing path wraps `os.ErrExist`, `ListDir` of a missing directory
-  wraps `os.ErrNotExist`, `Remove` of a directory with content returns
+  zero-byte marker blob with a trailing slash so empty directories exist too;
+  `Stat`, `ListDir`, and `Remove` treat both uniformly. `MakeDir` on an
+  existing path wraps `os.ErrExist`, `ListDir` of a missing directory wraps
+  `os.ErrNotExist`, `Remove` of a non-empty directory returns
   `fs.ErrDirectoryNotEmpty`, and `RemoveAll` deletes everything below a
-  prefix. `Remove` and `RemoveAll` refuse the root directory with an error
-  wrapping `os.ErrInvalid`; `RemoveAll` of it would delete every blob of
-  the container. Writing or copying onto a directory returns `fs.ErrIsDirectory`
-  instead of creating a blob that would turn the directory into a file.
+  prefix. `Remove` and `RemoveAll` reject the root directory with an error
+  wrapping `os.ErrInvalid`. Writing or copying onto a directory returns
+  `fs.ErrIsDirectory`.
 - **Native operations.** `ReadAll`, `WriteAll`, `OpenReadWriter`, `Touch`,
-  `RemoveAll`, `ListDirRecursive`, `CopyFile` and `Move` are native, and readers
-  seek with range requests that are pinned to the ETag of the blob when the
-  reader was opened (`If-Match`): after the blob was replaced, the next range
-  request fails with an error telling that the blob changed while it was
-  being read, instead of returning bytes of the new blob after those of the
-  old one. Everything else uses the generic emulation of
-  the `fs` package. `ReadAll` allocates
-  its buffer once for the `Content-Length` of the download, up to 16 MiB,
-  so a huge blob grows the buffer while it is read instead of allocating
-  all of it before the first byte arrived.
-- **Streaming writes.** `OpenWriter` streams the written data into an
-  upload: blocks of 4 MiB are staged while the data is written and committed
-  on `Close`, smaller data is uploaded with one request on `Close`. Memory
-  stays bounded and the blob only appears or changes when `Close` completes.
-  The writers implement `fs.WriteAborter`: `Abort` cancels the upload,
-  nothing is committed (Azure deletes uncommitted blocks after a week).
-- **Copy, move and touch.** `CopyFile` is a server-side copy. `Move` copies
-  the blobs server-side and deletes the source after every copy succeeded,
-  Azure has no rename. Every copy and delete of `Move` is pinned to the ETag
-  that the source blob had when `Move` found it, so a blob that another
-  client replaces during the move is never deleted: `Move` keeps it and
-  returns an error telling that the blob changed while it was being moved
-  (after its copy, the destination holds the copy of the old version).
-  The copies are pinned to the destination as well: to no blob
-  (`If-None-Match: *`) for a destination that `Move` found missing, like
-  every copy of a directory, and to the ETag of an existing destination blob
-  (`If-Match`). So `Move` never overwrites a blob that another client creates
-  at the destination, or below the destination of a directory, after `Move`
-  checked it, nor a newer version of the destination blob: the copy fails
-  (also for a deleted destination blob), and `Move` stops with an error
-  wrapping `os.ErrExist` (`fs.ErrAlreadyExists` for the destination blob)
-  and deletes no source blob. A source blob that another client deletes
-  before its copy stops `Move` the same way with an error wrapping
-  `os.ErrNotExist`; the copies made before stay at the destination. One
-  deleted after its copy is no error, also not when the SDK retried a delete
-  whose answer was lost: `Move` looks a source blob up after a 412 answer to
-  its pinned delete, which Azurite also sends for a missing blob, and goes on
-  if it is gone.
-  When the SDK retries a copy whose answer was lost (like after a 500 answer
-  or a broken connection) and the retry fails the destination condition against
-  the copy that Azure already made, `Move` takes a destination blob that is
-  the completed copy of the source blob it found (copied from the source blob
-  itself, not from a snapshot or version of it, with the same size and
-  `Content-MD5`, completed after the source was last modified) as its copy
-  and goes on.
-  `Touch` updates the modification time by setting the metadata of the blob
-  again, which keeps the metadata (with the case of their names), the
-  content headers and the content. `Touch` of a missing path creates an
-  empty blob with a conditional request, so a blob that another client
-  created in the meantime is not overwritten.
-- **Permissions.** Access is governed by Azure roles and SAS tokens, the
-  reported permissions are the constants `azureblobfs.DefaultPermissions` /
+  `RemoveAll`, `ListDirRecursive`, `CopyFile`, and `Move` are native;
+  everything else uses the generic emulation of the `fs` package.
+  - Readers seek using range requests pinned to the ETag observed when the
+    reader opened (`If-Match`). If the blob is replaced mid-read, the next
+    range request fails instead of mixing bytes from two versions.
+  - `ReadAll` preallocates up to 16 MiB from `Content-Length`, growing
+    incrementally for larger blobs rather than allocating the full size up
+    front.
+- **Streaming writes.** `OpenWriter` stages 4 MiB blocks as data is written
+  and commits them on `Close` (smaller payloads upload in a single request on
+  `Close`). Memory stays bounded and the blob only appears or changes once
+  `Close` completes. Writers implement `fs.WriteAborter`: `Abort` cancels the
+  upload without committing (Azure garbage-collects uncommitted blocks after
+  a week).
+- **CopyFile.** Performs a server-side blob copy.
+- **Move.** Because Azure has no native rename, `Move` copies blobs
+  server-side and deletes sources only after all copies succeed:
+  - Every copy and delete is pinned to the source blob's ETag, so a source
+    replaced concurrently is never deleted; `Move` preserves it and returns an
+    error (leaving the copied old version at the destination).
+  - Copies are also pinned on the destination (`If-None-Match: *` when missing
+    or moving a directory; `If-Match` for an existing destination blob).
+    Concurrent creates or overwrites at the destination stop `Move` with an
+    error wrapping `os.ErrExist` (`fs.ErrAlreadyExists` for a destination
+    blob) without deleting any source blob.
+  - A source deleted before its copy fails with an error wrapping
+    `os.ErrNotExist` (earlier copies remain at the destination). A source
+    deleted after its copy—including after a retried delete whose response was
+    lost—is treated as already removed.
+  - If the SDK retries a copy whose response was lost and hits a destination
+    precondition error against the copy Azure already completed, `Move`
+    verifies the destination matches the source copy (source blob, size,
+    `Content-MD5`, and completion time) and continues.
+- **Touch.** Updates modification time by re-setting blob metadata, preserving
+  metadata (including key casing), content headers, and content. For a missing
+  path, `Touch` creates an empty blob conditionally so a concurrently created
+  blob is never overwritten.
+- **Permissions and links.** Access is governed by Azure roles and SAS tokens;
+  reported permissions are `azureblobfs.DefaultPermissions` and
   `azureblobfs.DefaultDirPermissions`. There are no symbolic links and no
-  append; `Append` is emulated by rewriting the blob.
-- **Errors.** Missing blobs wrap `os.ErrNotExist`; removing a blob with
+  native append (`Append` is emulated by rewriting the blob).
+- **Errors.** Missing blobs wrap `os.ErrNotExist`; deleting a blob with
   snapshots without `Options.DeleteSnapshots` wraps
-  `azureblobfs.ErrSnapshotsPresent`; after `Close` every
-  method returns `fs.ErrFileSystemClosed`, also the `Close` of a writer that
-  was opened before.
+  `azureblobfs.ErrSnapshotsPresent`. After `Close`, every method—including
+  `Close` on previously opened writers—returns `fs.ErrFileSystemClosed`.
 
 ## Testing
 
 The tests run the go-fs conformance suite against
-[Azurite](https://github.com/Azure/Azurite), the Azure Storage emulator, in
-a Docker container (`mcr.microsoft.com/azure-storage/azurite`), plus tests
-for container SAS tokens, streaming writers and the regressions of the v1
-review. Azurite stores metadata names in lower case, so the case
-preservation of `Touch` is only exercised on Azure. Docker is required for
-most tests. They are skipped when Docker is unavailable, meaning the
-`docker` command is not installed or its daemon doesn't answer
-`docker info`. When Docker is available but the container can't be started,
-the test run fails instead of skipping, except on Windows, where Docker
-usually can't run the Linux image and the tests are skipped. The offline
-tests (constructors, error redaction, writers) always run.
+[Azurite](https://github.com/Azure/Azurite) in a Docker container
+(`mcr.microsoft.com/azure-storage/azurite`), along with tests for container
+SAS tokens, streaming writers, ETag-pinned moves, snapshot handling, and
+error redaction. Azurite lowercases metadata keys, so metadata case
+preservation in `Touch` is only exercised on Azure.
+
+Docker is required for most tests. They are skipped when Docker is
+unavailable (the `docker` command is missing or `docker info` fails). When
+Docker is available but the container cannot be started, the test run fails
+instead of skipping, except on Windows, where Docker typically cannot run the
+Linux image and the tests are skipped. Offline unit tests (constructors, error
+redaction, writers) always run.
 
 ```bash
 go test ./...
 ```
+
+## See also
+
+- [How to connect a remote backend](../docs/howto-connect-a-remote-backend.md)
+- [FileSystem interfaces reference](../docs/reference-filesystem-interfaces.md)
+- [Errors reference](../docs/reference-errors.md)
 
 ## License
 

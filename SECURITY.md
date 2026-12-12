@@ -3,11 +3,10 @@
 ## Supported versions
 
 Security fixes are released for the latest minor version of v1, for the
-root module `unger.software/go-fs`, for the backend modules
-(`azureblobfs`, `dropboxfs`, `ftpfs`, `gitfs`, `s3fs`, `sftpfs`, `smbfs`,
-`webdavfs`)
-and for the `cmd/gofs` command line tool, which are released in lockstep
-with it. Older versions get no fixes; upgrade to the latest release.
+root module `unger.software/go-fs`, the backend modules (`azureblobfs`,
+`dropboxfs`, `ftpfs`, `gitfs`, `s3fs`, `sftpfs`, `smbfs`, `webdavfs`), and
+the `cmd/gofs` command line tool, which are released in lockstep with it.
+Older versions get no fixes; upgrade to the latest release.
 
 ## Reporting a vulnerability
 

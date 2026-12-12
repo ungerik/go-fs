@@ -143,11 +143,12 @@ if err != nil {
 err = out.Close() // finishes the archive
 ```
 
-Behaviours to plan for:
+Behaviors to plan for:
 
-- A **gzip compressed archive is decompressed into memory** when opened, so
-  reading a 10 GB `.tar.gz` needs 10 GB. An uncompressed `.tar` is indexed
-  once and its content is read on demand, in place on file systems with
+- A **gzip-compressed archive is decompressed into memory** when opened, so
+  reading a `.tar.gz` with 10 GB of uncompressed content needs 10 GB of RAM
+  (often several times the compressed file size). An uncompressed `.tar` is
+  indexed once and its content is read on demand, in place on file systems with
   seekable readers (see the ZIP section above).
 - The **writer buffers each file until its writer is closed**, because tar
   needs to know the size before the content.
@@ -164,28 +165,29 @@ Behaviours to plan for:
 Both packages read and write entries with the same rules:
 
 - **Entry names are made safe when reading.** Backslashes become slashes and
-  `..` elements that would leave the archive are removed, the way
-  `archive/zip` does for its `io/fs` view, so an entry `..\..\evil.txt` is
-  read as `evil.txt` and `fs.CopyRecursive` can't write outside of the
-  destination. One unusual entry never makes the whole archive unreadable.
-  zipfs takes a name without the UTF-8 flag from its Info-ZIP Unicode Path
-  extra field if it has one that keeps the ASCII parts of the stored name,
-  so it can't change an extension or directory, else it converts a name
-  that is not valid UTF-8, like the umlauts of old Windows tools, from
-  CP-437.
-- **A later entry replaces an earlier one** with the same path, like
-  extracting the archive would, also when one is a file and the other a
-  directory.
-- **A path is written only once.** Writing a file or directory that the
-  archive already has, explicitly or as directory implied by another entry,
-  returns an error wrapping `os.ErrExist`. A file below a file is
-  `fs.ErrIsNotDirectory`, a file over a directory `fs.ErrIsDirectory`, and a
-  path with a backslash `os.ErrInvalid`. So a written archive never has
-  duplicate or conflicting entries. `MakeAllDirs` doesn't complain about
-  existing directories. The zip writer also rejects the names that are not
-  valid in a zip archive with `os.ErrInvalid`, with the same rules as
-  `fs.Zip` below except for device names, which it doesn't reject on
-  Windows; its paths are cleaned first.
+  `..` elements that would leave the archive are removed (matching
+  `archive/zip`'s `io/fs` view), so an entry `..\..\evil.txt` is read as
+  `evil.txt` and `fs.CopyRecursive` cannot write outside the destination. One
+  unusual entry never makes the whole archive unreadable.
+- **Character encoding of ZIP entry names (`zipfs`).** When an entry lacks the
+  UTF-8 flag, `zipfs` uses its Info-ZIP Unicode Path extra field if that keeps
+  the ASCII parts of the stored name (so it cannot alter an extension or
+  directory); otherwise any name that is not valid UTF-8 (such as umlauts from
+  older Windows tools) is converted from CP-437.
+- **A later entry replaces an earlier one** with the same path, just as
+  extracting the archive would — including when one is a file and the other is
+  a directory.
+- **A path is written only once.** Writing a file or directory that already
+  exists in the archive (explicitly or as a directory implied by another entry)
+  returns an error wrapping `os.ErrExist`. A file below a file returns
+  `fs.ErrIsNotDirectory`, a file over a directory returns `fs.ErrIsDirectory`,
+  and a path with a backslash returns `os.ErrInvalid`. `MakeAllDirs` does not
+  complain about existing directories.
+  - `tarfs.Writer` also rejects cleaned paths containing a NUL byte or invalid
+    UTF-8 with `os.ErrInvalid`.
+  - `zipfs.Writer` cleans paths first and rejects names that are not valid in a
+    ZIP archive with `os.ErrInvalid`, following the same rules as `fs.Zip`
+    below except that device names are not rejected on Windows.
 - **Permissions and times.** Written entries get the current time and the
   passed permissions, or `DefaultPermissions` / `DefaultDirPermissions` of the
   package. Read entries report the permissions and modification time stored in
@@ -241,22 +243,27 @@ data, err := fs.ZipMemFiles(
 )
 ```
 
-Both use `flate.BestCompression` and build the whole archive in memory.
-An entry name that is not valid in a zip archive is an error wrapping
-`os.ErrInvalid`, so `fs.UnzipToMemFiles` can unzip every archive they write
-on the same operating system: an empty
-name, a name that `fs.UnzipToMemFiles` would reject because it is absolute,
-escapes with `..` or contains a backslash, a name that is not valid UTF-8 or
-contains a control character, a bidirectional formatting character that
-can disguise an extension (`evil\u202etxt.exe`) or a colon (a drive letter
-on Windows), and a name longer than 65535 bytes. The `FileName` of a
-`MemFile` is cleaned first; the name of another `FileReader` has to be a
-clean slash separated path (`io/fs.ValidPath`). `archive/zip` itself writes
-all of them, except a name that is too long, which it rejects after adding it
-to the central directory. Names that only Windows can't extract, like
-`what?.txt`, `name.` or names that differ only in case, are not checked, and
-device names like `NUL` only on Windows, where `fs.UnzipToMemFiles` rejects
-an archive with such a name.
+Both use `flate.BestCompression` and build the whole archive in memory. To
+ensure `fs.UnzipToMemFiles` can unzip every archive they create on the same OS,
+an invalid entry name returns an error wrapping `os.ErrInvalid`. Rejected names
+include:
+
+- An empty name, an absolute path, a path escaping with `..`, or a path
+  containing a backslash.
+- Any non-`MemFile` `FileReader` name that is not a clean, slash-separated
+  relative path (`io/fs.ValidPath`). A `MemFile`'s `FileName` is cleaned first.
+- Invalid UTF-8, control characters (such as NUL), line/paragraph separators,
+  or bidirectional formatting characters that can disguise extensions (for
+  example, `evil\u202etxt.exe`).
+- A colon (`:`, which denotes a drive letter on Windows) or a name longer than
+  65,535 bytes.
+- Windows reserved device names (such as `NUL` or `CON`) — rejected on Windows
+  only, matching `fs.UnzipToMemFiles`.
+
+Other Windows-only naming quirks (`what?.txt`, `name.`, or names differing only
+in case) are not checked. (`archive/zip` itself accepts all of the above except
+overlong names, which it rejects only after adding them to the central
+directory.)
 
 ## Unzip in memory
 
@@ -270,15 +277,25 @@ for _, mf := range memFiles {
 }
 ```
 
-Directory entries are skipped. `FileName` keeps the full path from the archive,
-so it may contain slashes. A name that the archive stores in CP-437, like the
-umlauts of old Windows tools, is converted to UTF-8, or taken from its Info-ZIP
-Unicode Path extra field if that keeps the ASCII parts of the stored name.
-Names are not checked like the names `fs.Zip`
-writes, so a name with a colon or a control character can't be zipped again.
+Key behaviors of `UnzipToMemFiles`:
 
-This reads every entry into memory at once. For a large archive use
-`zipfs.NewReader` and pull out only what you need.
+- **Regular files only:** All non-regular entries — directories, symbolic
+  links, devices, and FIFOs — are skipped.
+- **Full relative paths:** `FileName` keeps the entry's slash-separated path
+  from the archive. Non-UTF-8 names are decoded via the Info-ZIP Unicode Path
+  extra field (when it preserves the ASCII parts) or converted from CP-437.
+  Names are not re-validated with `fs.Zip`'s stricter write rules, so an entry
+  containing a colon or control character cannot be re-zipped with `fs.Zip`.
+- **Path-traversal protection:** An entry whose path is absolute, escapes with
+  `..`, or contains a backslash fails with an error wrapping
+  `archive/zip.ErrInsecurePath`.
+- **1 GiB uncompressed cap:** Total uncompressed data is capped at
+  `fs.UnzipToMemFilesMaxSize` (**1 GiB**) to guard against zip bombs. Exceeding
+  it returns an error.
+
+> [!NOTE]
+> `UnzipToMemFiles` reads every entry into memory at once. For archives larger
+> than 1 GiB — or when you only need a few entries — use `zipfs.NewReader`.
 
 ## Extract an archive to disk
 
@@ -346,6 +363,10 @@ Call `fs.Register` after `NewReader` or `NewWriter`.
 decompressed into memory when opened, and archives on backends without seekable
 readers are read into memory. Use an uncompressed `.tar`, copy the archive to a
 local file first, or stream with `archive/tar` directly.
+
+**`zip file ... has more than ... uncompressed bytes`** — `fs.UnzipToMemFiles`
+enforces a hard 1 GiB uncompressed limit (`fs.UnzipToMemFilesMaxSize`) to
+protect against zip bombs. Use `zipfs.NewReader` to stream larger archives.
 
 **Symbolic links are missing after extracting a tar** — `tarfs` doesn't expose
 them, see above.

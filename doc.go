@@ -13,12 +13,14 @@
 //
 // # Context rule
 //
-// A method takes a [context.Context] as first parameter only if it can
-// take long: reading or writing content (ReadAll, ReadHeader, WriteAll,
-// Append, ContentHash, Truncate), moving and copying (MoveTo, Rename,
-// Renamef, CopyFile, CopyRecursive), listing directories (ListDir*, Glob,
-// RemoveRecursive) and dialing connections. Metadata, open, and path
-// methods have no context parameter.
+// A function or method takes a [context.Context] as first parameter only if it
+// can take long: reading or writing content ([File.ReadAll], [ReadHeader],
+// [File.WriteAll], [File.Append], [File.ContentHash], [File.Truncate]), moving
+// and copying ([File.MoveTo], [Move], [File.Rename], [File.Renamef],
+// [CopyFile], [CopyRecursive]), listing or removing directories (ListDir*,
+// [Glob], [File.RemoveRecursive], [File.RemoveDirContentsRecursive]), and
+// dialing connections. Metadata, open, and path methods have no context
+// parameter.
 //
 // # Errors
 //
@@ -32,9 +34,12 @@
 // # Implementing a file system
 //
 // A backend implements [FileSystem] and, if it can write,
-// [WriteFileSystem]. Every other operation is an optional interface like
+// [WriteFileSystem]. Most other operations are optional interfaces like
 // [ReadAllFileSystem] or [MoveFileSystem] with a generic emulation in this
-// package; a backend implements one only when it can do the operation
-// more efficiently. Package fsimpl provides helpers for implementers and
-// package fstest the conformance suite every backend passes.
+// package (while capabilities that cannot be emulated, like symlinks, xattrs,
+// or watching, return [ErrUnsupported]); a backend implements an optional
+// interface only when it can support or optimize the operation natively. Package
+// [unger.software/go-fs/fsimpl] provides helpers for implementers and package
+// [unger.software/go-fs/fstest] provides the conformance suite every backend
+// passes.
 package fs

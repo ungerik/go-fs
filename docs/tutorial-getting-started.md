@@ -12,12 +12,13 @@ a string, and the string says which file system it belongs to.
 
 - Go 1.26 or newer (`go version`)
 - A terminal and a directory to work in
-- Nothing else — the core library has four dependencies and no services to set
-  up
+- Nothing else — the core library has only three runtime dependencies
+  (`fsnotify`, `xattr`, and `golang.org/x/sys`; `testify` is test-only) and no
+  services to set up
 
 ## Step 1: Write and read a file
 
-Create a directory and initialise a module:
+Create a directory and initialize a module:
 
 ```bash
 mkdir gofs-tutorial && cd gofs-tutorial
@@ -181,12 +182,12 @@ fetched 559 bytes over HTTP
 The blank import is doing the work: `httpfs`'s `init` registers file systems
 for `http://` and `https://`. Nothing else in your code changed.
 
-This is also the moment to learn the library's most important safety rule.
-Comment the import out and run it again — you do not get a mysterious local
-file named `https:/example.com`. You get an error,
-`invalid file system: no file system registered for "https://example.com/"`,
-because **a string with a `://` scheme that matches no registered file system
-resolves to the invalid file system, never to a local path.**
+> [!IMPORTANT]
+> **Safety rule:** comment the `httpfs` import out and run the program again —
+> you do not get a mysterious local file named `https:/example.com`. You get an
+> error, `invalid file system: no file system registered for "https://example.com/"`,
+> because **a string with a `://` scheme that matches no registered file system
+> resolves to the invalid file system, never to a local path.**
 
 ## Step 4: Read a file from a GitHub repository
 
@@ -238,8 +239,7 @@ go run .
 ```
 
 ```
-go-fs
-=====
+# go-fs
 ...
 read from commit 02ef002… via git+https://github.com/ungerik/go-fs.git@HEAD
 ```
@@ -247,7 +247,7 @@ read from commit 02ef002… via git+https://github.com/ungerik/go-fs.git@HEAD
 (The README and the commit are whatever the default branch has today.)
 
 The empty ref means the latest commit of the default branch. Pass a branch,
-a tag like `"v1.0.0-rc.6"` or a commit ID instead to read that version; the
+a tag like `"v1.0.0"`, or a commit ID instead to read that version; the
 file system shows one commit and doesn't change while you use it.
 
 Nothing was cloned. `gitfs.New` asked the server for its capabilities and
@@ -304,6 +304,7 @@ for the local file system is directory order, not alphabetical. Sort explicitly
 when order matters:
 
 ```go
+// Using dir and ctx from above:
 files, err := dir.ListDirMax(ctx, -1, "*.txt")
 if err != nil {
 	log.Fatal(err)
@@ -318,13 +319,13 @@ There are four listing styles, and they exist for different jobs:
 
 ```go
 // Callback: stop early by returning an error
-err = dir.ListDir(ctx, func(f fs.File) error {
+err := dir.ListDir(ctx, func(f fs.File) error {
 	fmt.Println(f.Name())
 	return nil
 }, "*.txt")
 
 // Slice with a hard cap; -1 means all
-files, err = dir.ListDirMax(ctx, 100, "*.txt")
+files, err := dir.ListDirMax(ctx, 100, "*.txt")
 
 // Recursive, into every sub-directory
 err = dir.ListDirRecursive(ctx, func(f fs.File) error {
@@ -346,7 +347,8 @@ callback form when you need to stop on a condition.
 
 ## Step 6: Accept files you don't own with FileReader
 
-A function that only reads should take `fs.FileReader`, not `fs.File`:
+A function that only reads should take `fs.FileReader`, not `fs.File` (add
+`"strings"` to your imports for `firstLine`):
 
 ```go
 func describe(ctx context.Context, f fs.FileReader) error {
@@ -359,10 +361,12 @@ func describe(ctx context.Context, f fs.FileReader) error {
 }
 
 func firstLine(s string) string {
-	if i := len(s); i > 20 {
-		return s[:20] + "…"
+	line, _, _ := strings.Cut(s, "\n")
+	runes := []rune(line)
+	if len(runes) > 20 {
+		return string(runes[:20]) + "…"
 	}
-	return s
+	return line
 }
 ```
 
@@ -398,17 +402,24 @@ name. But it implements `FileReader`, so any function written against that
 interface accepts it. That is the pattern to use for uploads, test fixtures and
 generated content.
 
-One caveat: `MemFile.ReadAll` returns `FileData` directly, without copying.
-Do not modify the returned slice unless you mean to modify the file.
+> [!NOTE]
+> `MemFile.ReadAll` returns `FileData` directly, without copying. Do not modify
+> the returned slice unless you mean to modify the file.
 
 ## Step 7: Read and write JSON
+
+Define a struct at package level:
 
 ```go
 type Config struct {
 	Name  string `json:"name"`
 	Debug bool   `json:"debug"`
 }
+```
 
+Then serialize and load it in `main`:
+
+```go
 	cfg := Config{Name: "tutorial", Debug: true}
 
 	err = fs.File("config.json").WriteJSONIndent(ctx, &cfg, "  ") // indented
@@ -470,9 +481,9 @@ What you actually learned:
 - **`fs.File` is a string.** String literals work, `const` works, and it
   marshals for free. See [Why File is a string](explanation-the-file-type.md).
 - **The URI prefix selects the backend.** A backend serves its prefix once it
-  is registered: `httpfs` registers itself when imported, the others are
-  registered with `fs.Register` or their `NewAndRegister` or
-  `EnsureRegistered` functions. An unmatched scheme is an error, never a
+  is registered: `httpfs` registers itself when imported, while the others are
+  registered with `fs.Register` or their `NewAndRegister`, `DialAndRegister`,
+  or `EnsureRegistered` functions. An unmatched scheme is an error, never a
   silent local write. See
   [Paths, URIs and the registry](explanation-path-and-uri-model.md).
 - **`ctx` appears only where an operation can take long.** See

@@ -5,11 +5,11 @@
 > Versions up to v1.0.0-rc.8 are `github.com/ungerik/go-fs/smbfs`. The code stays in this GitHub repository;
 > replace the old path in your imports and `go.mod`.
 
-A [go-fs](https://github.com/ungerik/go-fs) file system for SMB2/3 shares —
-Windows shares, Samba servers and NAS devices — built on the pure Go
-[github.com/cloudsoda/go-smb2](https://github.com/cloudsoda/go-smb2), the
-maintained fork of hirochachacha/go-smb2, so it needs no mounted share and
-works on every platform.
+A [go-fs](https://github.com/ungerik/go-fs) file system for SMB2/3 shares—Windows
+shares, Samba servers, and NAS devices—built on the pure-Go
+[github.com/cloudsoda/go-smb2](https://github.com/cloudsoda/go-smb2) (the
+maintained fork of `hirochachacha/go-smb2`), so it needs no OS mount and works
+on every platform.
 
 ## Installation
 
@@ -23,165 +23,181 @@ go get unger.software/go-fs unger.software/go-fs/smbfs
 
 ```go
 import (
-    "context"
+	"context"
 
-    "unger.software/go-fs"
-    "unger.software/go-fs/smbfs"
+	"unger.software/go-fs"
+	"unger.software/go-fs/smbfs"
 )
 
 func main() {
-    ctx := context.Background()
+	ctx := context.Background()
 
-    free, err := smbfs.EnsureRegistered(
-        ctx,
-        "smb://alice@nas.local/documents", // [smb://][user[:password]@]host[:port]/share
-        &smbfs.Options{Password: "secret", Domain: "WORKGROUP"},
-    )
-    if err != nil {
-        panic(err)
-    }
-    defer free()
+	free, err := smbfs.EnsureRegistered(
+		ctx,
+		"smb://alice@nas.local/documents", // [smb://][user[:password]@]host[:port]/share
+		&smbfs.Options{Password: "secret", Domain: "WORKGROUP"},
+	)
+	if err != nil {
+		panic(err)
+	}
+	defer free()
 
-    // Use it like any other go-fs file system
-    file := fs.File("smb://alice@nas.local/documents/notes.txt")
+	// Use it like any other go-fs file system
+	file := fs.File("smb://alice@nas.local/documents/notes.txt")
 
-    err = file.WriteAllString(ctx, "Hello, SMB!")
-    content, err := file.ReadAllString(ctx)
-    files, err := file.Dir().ListDirMax(ctx, -1, "*.pdf")
+	if err := file.WriteAllString(ctx, "Hello, SMB!"); err != nil {
+		panic(err)
+	}
+	content, err := file.ReadAllString(ctx)
+	if err != nil {
+		panic(err)
+	}
+	files, err := file.Dir().ListDirMax(ctx, -1, "*.pdf")
+	if err != nil {
+		panic(err)
+	}
+	_, _ = content, files
 }
 ```
 
 - `Dial(ctx, address, opts)` returns a file system without registering it.
-- `DialAndRegister(ctx, address, opts)` registers it so `fs.File` values
-  with its prefix work, and returns only an error. It fails with
-  `fs.ErrAlreadyRegistered` if the prefix is taken.
-- `EnsureRegistered(ctx, address, opts)` shares one file system per URI
-  prefix between callers with reference counting and returns a `free`
-  function instead of `Close`.
+- `DialAndRegister(ctx, address, opts)` registers it so `fs.File` values with
+  its prefix work, and returns only an error (`fs.ErrAlreadyRegistered` if the
+  prefix is taken).
+- `EnsureRegistered(ctx, address, opts)` shares one file system per URI prefix
+  between callers with reference counting and returns a `free` function
+  instead of requiring `Close`.
 
 The default port is 445. File URIs have the form
-`smb://user@host:port/share/path`; the port is omitted if it is 445, and
-`smb://user@host:445/share/path` is accepted as well. URIs, `FileInfo.File`,
-error messages and `String()` never contain the password.
-A `/`, `?` or `#` in the username or password of an address must be
-percent-encoded (`%2F`, `%3F`, `%23`), and so must an `@` in the share
-(`%40`): an address with an `@` after the host is rejected, because that
-`@` can end a password with an unencoded `/`.
-`smbFS.ID()` is the prefix without the scheme.
+`smb://user@host:port/share/path`; port 445 is omitted from the canonical
+prefix, and `smb://user@host:445/share/path` is accepted as an alias. URIs,
+`FileInfo.File`, error messages, and `String()` never contain the password.
+`ID()` is the prefix without the `smb://` scheme.
+
+A `/`, `?`, or `#` in the username or password of an address must be
+percent-encoded (`%2F`, `%3F`, `%23`), and so must an `@` in the share name
+(`%40`): an address with an `@` after the host is rejected, because that `@`
+could terminate a password containing an unencoded `/`.
+
+### Options
+
+A `nil` `*Options` uses the zero values:
+
+| Field | Meaning | Zero value |
+|---|---|---|
+| `Username` | NTLMv2 login username (overrides username in the address) | taken from address (anonymous if empty) |
+| `Password` | NTLMv2 login password (overrides password in the address; also pairs with an address username) | taken from address |
+| `Domain` | optional NTLM domain | empty |
+| `Workstation` | optional NTLM workstation name | empty |
+| `Timeout` | limits TCP connect, SMB negotiation, authentication, and share mount | `30 s` (zero or negative) |
+| `DialContext` | custom TCP dialer (for example through a proxy) | `net.Dialer` |
 
 ### Authentication
 
-`Options.Username` and `Options.Password` are used for NTLMv2
-authentication and override the credentials of the address;
-`Options.Password` is also used together with a username of the address,
-as in the example above. `Options.Domain` and `Options.Workstation` are the
-optional NTLM parameters.
+`Options.Username` and `Options.Password` authenticate via NTLMv2 and override
+credentials in the address; `Options.Password` also pairs with a username in
+the address, as in the example above. `Options.Domain` and
+`Options.Workstation` set optional NTLM parameters.
 
-Without a username and password the session is anonymous (an NTLM null
-session), and the URIs have the form `smb://host/share/path`. Servers allow
-that only for shares with guest access; Samba maps it to its guest account,
-some other servers need the username `Guest` instead.
+Without a username and password, the session is anonymous (an NTLM null
+session) and URIs take the form `smb://host/share/path`. Servers allow this
+only on shares with guest access; Samba maps it to its guest account, whereas
+some other servers require the username `Guest` instead.
 
 ```go
 &smbfs.Options{
-    Username:    "alice",
-    Password:    "secret",
-    Domain:      "CORP",
-    Timeout:     10 * time.Second, // TCP connect, negotiation, authentication and mount
-    DialContext: proxyDialer.DialContext,
+	Username:    "alice",
+	Password:    "secret",
+	Domain:      "CORP",
+	Timeout:     10 * time.Second, // TCP connect, negotiation, authentication, and mount
+	DialContext: proxyDialer.DialContext,
 }
 ```
 
-### Connections, reconnects and cancellation
+### Connections, reconnects, and cancellation
 
-A file system keeps one SMB session that operations use concurrently.
-When its connection broke, for example because a Windows server
-disconnected the session after its idle timeout of about 15 minutes, the
-next operation dials a new session before it sends its request. An
-operation that fails because the connection broke while a request was on
-the way is retried once on a new session, unless the request changes the
-share: if the connection broke after `Remove`, `MakeDir` or
-`CreateSymbolicLink` sent their request, or `Move` its rename after the
-checks of source and destination, they return the connection error ("may
-have been executed"), because the server may have executed it. Operations
-waiting for a reconnect share its result, also when the dial timed out
-after `Options.Timeout`. Open file handles belong to their session and fail
-after a reconnect.
+A file system maintains one SMB session shared concurrently across operations.
+If the connection drops (for example, after a Windows server's ~15-minute idle
+timeout), the next operation dials a fresh session before sending its request.
+An operation interrupted mid-request is retried once on a new session unless
+the request mutates the share: once `Remove`, `MakeDir`, `CreateSymbolicLink`,
+or the rename step of `Move` has been sent, the connection error is returned
+("may have been executed") instead of risking duplicate execution. Concurrent
+callers waiting on a reconnect share its outcome, including a `Timeout`
+failure. Open file handles belong to their session and fail after a reconnect.
 
-Operations with a `context.Context` are aborted when the context is done.
-`Close` unregisters the file system, aborts running operations, reconnects
-and the requests of open file handles, and afterwards every method returns
+Operations taking a `context.Context` abort when the context is canceled.
+`Close` unregisters the file system, aborts active operations, reconnects, and
+in-flight requests on open handles, after which every method returns
 `fs.ErrFileSystemClosed`.
 
 ## How SMB concepts map to the file system
 
-- **Paths.** Paths below the share, separator `/`. The share itself is the
-  root directory of the file system. A path or symbolic link target with a
-  backslash is an error wrapping `os.ErrInvalid`: SMB servers take the
-  backslash for a separator and resolve `..`, so a name like `..\x` from a
-  `SubFileSystem` or `CopyRecursive` would reach a file outside of its
-  directory. The file system implements `fs.ValidateNameFileSystem`, so a
-  copy or move into it fails before it writes anything at a name that SMB
-  servers don't write: a control character or one of `\ " * : < > ? |`,
-  which SMB doesn't allow, invalid UTF-8, and the names that Windows servers
-  refuse or write to another entry, a trailing dot or space and device names
-  like `CON` or `nul.txt`, which Samba writes. Existing entries are read
-  with every name, and copied and moved with it within the share.
-- **Native operations.** SMB has real directories and random access file
-  handles, so nearly every optional interface is native: `ReadAll`,
-  `WriteAll`, `OpenAppendWriter`, `OpenReadWriter`, `Truncate`, `Touch`,
-  `MakeAllDirs`, `RemoveAll`, `Move`, `SetPermissions`, symbolic links and
-  seeking reads. The rest uses the generic emulation of the `fs` package. File
-  handles behave like `os.File`: `ReadAt` returns `io.EOF` at the end of the
-  file and `Seek` to a negative offset fails. After `Close` of the file system
-  their read and write methods, and `Seek` relative to the end, return errors
-  wrapping `fs.ErrFileSystemClosed`, also through `io.Copy` and `io.WriteString`, and
-  their `Close` returns nil.
-- **Move.** The SMB rename replaces any existing destination, so `Move`
-  checks the destination first: an existing directory is an error wrapping
-  `os.ErrExist`, an existing file is replaced, a directory can't replace a
-  file (`fs.ErrIsNotDirectory`), and a directory can't be moved into itself
-  (`os.ErrInvalid`). A symbolic link is moved as link; moving it onto the
-  file it points to is an error wrapping `os.ErrInvalid` ("are the same
-  file", like `mv`), because the rename would replace the file with a link
-  to itself. SMB reports no link count here, so a move onto another hard
-  link of that file is refused too. Servers that follow links themselves,
-  like Samba without the SMB3 POSIX extensions, show a link as the file it
-  points to, and the server decides about the rename.
-- **Symbolic links.** `CreateSymbolicLink` stores the target as given and
-  `ReadSymbolicLink` returns it as stored. A relative target that SMB would
-  store as an absolute path is an error wrapping `os.ErrInvalid`: one that
-  starts with a drive like `C:x` or `C:/x` (go-smb2 stores `\??\C:x`), also
-  after `./` elements, and one like `.//x`, which go-smb2 cleans to `\x`;
-  so are `.` and `./`, which go-smb2 can't store. A `SubFileSystem` stores
-  relative targets verbatim, such a link would point out of its directory.
-  Most servers reject symbolic links over SMB (Samba without unix
-  extensions, Windows without the privilege), which is an `fs.ErrUnsupported`.
-- **Permissions.** SMB stores a read-only attribute, not Unix permission
+- **Paths.** Paths sit below the share with `/` as separator; the share itself
+  is the root directory.
+  - Backslashes in paths or symbolic link targets wrap `os.ErrInvalid` because
+    SMB servers treat `\` as a path separator and resolve `..`, which could
+    otherwise escape a directory (`..\x`).
+  - `fs.ValidateNameFileSystem` rejects invalid UTF-8, control characters,
+    SMB-disallowed characters (`\ " * : < > ? |`), trailing dots or spaces,
+    and Windows reserved device names (such as `CON` or `nul.txt`), so copies
+    or moves into SMB fail before writing anything. Existing entries with any
+    name can still be read, copied, or moved within the share.
+- **Native operations.** Real directories and random-access handles back
+  native `ReadAll`, `WriteAll`, `OpenAppendWriter`, `OpenReadWriter`,
+  `Truncate`, `Touch`, `MakeAllDirs`, `RemoveAll`, `Move`, `SetPermissions`,
+  symbolic links, and seeking reads; everything else uses generic `fs`
+  emulation. File handles behave like `os.File` (`ReadAt` returns `io.EOF` at
+  EOF; `Seek` to a negative offset fails). After `Close` of the file system,
+  handle read/write methods and end-relative `Seek` wrap
+  `fs.ErrFileSystemClosed` (including via `io.Copy` and `io.WriteString`), and
+  handle `Close` returns `nil`.
+- **Move.** Because SMB rename overwrites any existing target, `Move` checks
+  the destination first: an existing directory wraps `os.ErrExist`, an
+  existing file is replaced, a directory cannot replace a file
+  (`fs.ErrIsNotDirectory`), and a directory cannot move into itself
+  (`os.ErrInvalid`). Symbolic links are moved as links; moving a link onto its
+  target wraps `os.ErrInvalid` ("are the same file", like `mv`), including
+  another hard link because SMB does not report link counts here. Servers that
+  follow links themselves (such as Samba without SMB3 POSIX extensions) expose
+  links as their targets and decide rename behavior server-side.
+- **Symbolic links.** `CreateSymbolicLink` stores targets as given and
+  `ReadSymbolicLink` returns them verbatim. Relative targets that SMB or
+  `go-smb2` would reinterpret as absolute paths—drive-prefixed paths like
+  `C:x` or `C:/x` (even after `./`), paths like `.//x` (cleaned to `\x`), and
+  `.` or `./`—return an error wrapping `os.ErrInvalid`. Most servers reject
+  symbolic links over SMB (Samba without Unix extensions, Windows without
+  symlink privileges), returning `fs.ErrUnsupported`.
+- **Permissions.** SMB stores a read-only attribute rather than Unix mode
   bits, so only the user write bit round-trips through `SetPermissions`.
 - **Errors.** Missing files wrap `os.ErrNotExist`, `MakeDir` on an existing
-  path wraps `os.ErrExist`, access denied wraps `os.ErrPermission`, reading
-  or writing a directory is an `fs.ErrIsDirectory`, removing a non-empty
-  directory is an `fs.ErrDirectoryNotEmpty`, `Remove` and `RemoveAll` of the
-  root directory are errors wrapping `os.ErrInvalid`, and after `Close` every
-  method returns `fs.ErrFileSystemClosed`, also `Remove` and `RemoveAll` of
-  the root directory.
+  path wraps `os.ErrExist`, access denied wraps `os.ErrPermission`, reading or
+  writing a directory returns `fs.ErrIsDirectory`, removing a non-empty
+  directory returns `fs.ErrDirectoryNotEmpty`, `Remove` and `RemoveAll` of the
+  root directory wrap `os.ErrInvalid`, and after `Close` every method returns
+  `fs.ErrFileSystemClosed` (including `Remove` and `RemoveAll` of the root
+  directory).
 
 ## Testing
 
-The tests run the go-fs conformance suite and the reconnect tests against a
-Samba server in a Docker container (`dperson/samba`) with a share for a test
-user and a share with guest access, both on tmpfs together with the session
-databases of smbd, so a full Docker disk doesn't fail the tests. These
-tests are skipped when Docker is unavailable, meaning the `docker` command
-is not installed or its daemon doesn't answer `docker info`. When Docker is
-available but the container can't be started, the test run fails instead of
-skipping, except on Windows, where Docker usually can't run the Linux image
-and the tests are skipped. The other tests run offline.
+The tests run the go-fs conformance suite and reconnect tests against a Samba
+server in a Docker container (`dperson/samba`) configured with both a
+user-authenticated share and a guest share on tmpfs (along with `smbd` session
+databases, avoiding full-disk failures). These tests are skipped when Docker
+is unavailable (`docker` is missing or `docker info` fails). When Docker is
+available but the container cannot be started, the test run fails instead of
+skipping, except on Windows, where Docker typically cannot run the Linux image
+and the tests are skipped. All other tests run offline.
 
 ```bash
 go test ./...
 ```
+
+## See also
+
+- [How to connect a remote backend](../docs/howto-connect-a-remote-backend.md)
+- [FileSystem interfaces reference](../docs/reference-filesystem-interfaces.md)
+- [Errors reference](../docs/reference-errors.md)
 
 ## License
 

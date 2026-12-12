@@ -19,134 +19,154 @@ go get unger.software/go-fs unger.software/go-fs/dropboxfs
 
 ```go
 import (
-    "context"
-    "time"
+	"context"
+	"time"
 
-    "unger.software/go-fs"
-    "unger.software/go-fs/dropboxfs"
+	"unger.software/go-fs"
+	"unger.software/go-fs/dropboxfs"
 )
 
 func main() {
-    ctx := context.Background()
+	ctx := context.Background()
 
-    // Fetches the account id, doesn't register the file system
-    dbxFS, err := dropboxfs.New(ctx, accessToken, &dropboxfs.Options{
-        CacheTimeout: 5 * time.Minute, // metadata cache, zero disables it
-        Mute:         true,            // no change notifications for the owner
-    })
-    if err != nil {
-        panic(err)
-    }
-    // Register it so that fs.File values with its prefix work
-    if err := fs.Register(dbxFS); err != nil {
-        panic(err)
-    }
-    defer dbxFS.Close() // also unregisters it
+	// Fetches the account ID; does not register the file system
+	dbxFS, err := dropboxfs.New(ctx, accessToken, &dropboxfs.Options{
+		CacheTimeout: 5 * time.Minute, // metadata cache; zero disables it
+		Mute:         true,            // suppress change notifications for the owner
+	})
+	if err != nil {
+		panic(err)
+	}
+	defer dbxFS.Close() // also unregisters it
 
-    // The prefix is dropbox://<account id without "dbid:">, so it is
-    // stable per account, and ID() is the account id with "dbid:"
-    file := dbxFS.RootDir().Join("notes.md")
+	// Register it so that fs.File URIs with its prefix resolve to this file system
+	if err := fs.Register(dbxFS); err != nil {
+		panic(err)
+	}
 
-    err = file.WriteAllString(ctx, "Hello, Dropbox!")
-    content, err := file.ReadAllString(ctx)
+	// Prefix is dropbox://<account id without "dbid:"> (stable per account);
+	// ID() is the full account ID including "dbid:"
+	file := dbxFS.RootDir().Join("notes.md")
+
+	if err := file.WriteAllString(ctx, "Hello, Dropbox!"); err != nil {
+		panic(err)
+	}
+	content, err := file.ReadAllString(ctx)
+	if err != nil {
+		panic(err)
+	}
+	_ = content
 }
 ```
 
-`NewAndRegister(ctx, accessToken, opts)` registers the file system and
-returns only an error. It is meant for programs that know the account id and
-address files by URI; `fs.GetFileSystem(uri)` returns the registered file
-system. A nil `*Options` uses the defaults: no cache, notifications on.
+`NewAndRegister(ctx, accessToken, opts)` creates and registers the file system
+in one step and returns only an error. It is intended for programs that know
+the account ID and address files by URI; `fs.GetFileSystem(uri)` returns the
+registered file system.
 
-`Options.Mute` keeps Dropbox from notifying the account owner of the changes
-made through the file system. Set it for automated operations that should
-not spam the account owner.
+### Options
+
+A `nil` `*Options` uses the zero values:
+
+| Field | Meaning | Zero value |
+|---|---|---|
+| `CacheTimeout` | duration to cache file metadata (up to 10,000 entries under case-insensitive keys) | `0` (cache disabled) |
+| `Mute` | suppresses Dropbox change notifications to the account owner (useful for automation) | `false` (notifications on) |
+| `HTTPClient` | custom HTTP client for all API requests (ignores the `accessToken` argument) | client authenticated with `accessToken` |
 
 ### Short-lived tokens
 
 Dropbox issues short-lived access tokens (4 hours) for apps created since
-2021. A long running program needs a refresh token and a client that
-refreshes the access token. Pass such a client as `Options.HTTPClient`, the
-access token argument is ignored then:
+2021. Long-running programs need a refresh token and an OAuth2 client that
+refreshes access tokens automatically. Pass that client via
+`Options.HTTPClient` (the `accessToken` argument is ignored):
 
 ```go
 import (
-    "github.com/dropbox/dropbox-sdk-go-unofficial/v6/dropbox"
-    "golang.org/x/oauth2"
+	"github.com/dropbox/dropbox-sdk-go-unofficial/v6/dropbox"
+	"golang.org/x/oauth2"
 )
 
 conf := &oauth2.Config{
-    ClientID:     appKey,
-    ClientSecret: appSecret,
-    Endpoint:     dropbox.OAuthEndpoint(""),
+	ClientID:     appKey,
+	ClientSecret: appSecret,
+	Endpoint:     dropbox.OAuthEndpoint(""),
 }
 client := conf.Client(ctx, &oauth2.Token{RefreshToken: refreshToken})
 dbxFS, err := dropboxfs.New(ctx, "", &dropboxfs.Options{HTTPClient: client})
+if err != nil {
+	return err
+}
+defer dbxFS.Close()
 ```
 
 ## How Dropbox concepts map to the file system
 
-- **Case.** Dropbox paths are case-insensitive: `/Docs/a.txt` and
-  `/docs/A.TXT` are the same file. FileInfos carry the names in the case
-  Dropbox reports, usually the one they were created with. A `Move` that only
-  changes the case of a name works, `CopyFile` onto the same path in another
-  case is a no-op.
-- **Names.** The file system implements `fs.ValidateNameFileSystem`: a copy
-  or move into it fails before it writes anything at a name that is not
-  valid UTF-8, whose bytes the JSON of the API would replace, or that
-  contains a NUL character.
-- **Folders.** Like the Dropbox API, `MakeDir`, uploads, `Move` and
-  `CopyFile` create missing parent folders.
-- **Uploads.** Files of up to 150 MiB are uploaded with one request, larger
-  ones with an upload session in chunks of 32 MiB. Writers from
-  `OpenWriter` (also used by copies from other file systems) upload a file
-  that is larger than one chunk while it is written, so they hold at most
-  one chunk in memory. The writers implement `fs.WriteAborter`: `Abort`
-  discards the data, a started upload session is never committed and the
-  file stays unchanged.
+- **Native operations.** `WriteAll`, `OpenReadWriter`, `CopyFile`, `Move`,
+  `RemoveAll`, `ListDirRecursive`, and `ValidateName` are implemented natively
+  (and writers from `OpenWriter` and `OpenReadWriter` implement
+  `fs.WriteAborter`). Everything else uses the generic emulation of the `fs`
+  package.
+- **Case insensitivity.** Dropbox paths are case-insensitive: `/Docs/a.txt`
+  and `/docs/A.TXT` refer to the same file. `FileInfo` values report names in
+  the casing Dropbox stores (typically the creation casing). `Move` supports
+  case-only renames; `CopyFile` onto the same path in different casing is a
+  no-op.
+- **Names.** `ValidateName` rejects names that are not valid UTF-8 (whose
+  bytes JSON encoding would replace) or contain a NUL character, so a copy or
+  move into Dropbox fails before writing anything.
+- **Folders.** Matching the Dropbox API, `MakeDir`, uploads, `Move`, and
+  `CopyFile` automatically create missing parent folders.
+- **Uploads.** Files up to 150 MiB upload in a single request; larger files
+  use a chunked upload session (32 MiB chunks). `OpenWriter` streams chunks as
+  data is written, holding at most one chunk in memory. `Abort` discards
+  buffered data and leaves any started upload session uncommitted so the
+  target file stays unchanged.
 - **Move and copy.** Dropbox refuses to move or copy onto an existing path,
-  so an existing destination file is deleted first, but only in the version
-  that was checked: a folder or a newer file that took its place is never
-  deleted. The replaced file stays restorable in the Dropbox version history.
-  An existing destination folder is an error wrapping `os.ErrExist` for
-  `Move` and an `fs.ErrIsDirectory` for `CopyFile`, a folder moved onto a
-  file is an `fs.ErrIsNotDirectory`, and a folder moved into itself an error
-  wrapping `os.ErrInvalid`. The source is checked on the server before the
-  destination file is deleted, so a `CopyFile` of a cached file that became
-  a folder returns an `fs.ErrIsDirectory` and keeps the destination.
-- **Remove.** The Dropbox API deletes folders recursively, so `Remove` checks
-  the type of the path on the server, never in the cache, and returns an
-  `fs.ErrDirectoryNotEmpty` for a folder with content. A file is only deleted
-  in the checked version. Content added to an empty folder between the check
-  and the deletion is deleted with it.
-- **Cache.** With `Options.CacheTimeout` the metadata of `Stat`, listings and
-  writes is cached under case-insensitive keys. The cache holds at most
-  10000 entries and evicts expired ones; every write invalidates the affected
-  entries, including those below a moved or deleted folder.
-- **Errors.** A missing path wraps `os.ErrNotExist`, reading or writing a
-  folder is an `fs.ErrIsDirectory`, listing a file or writing below one an
-  `fs.ErrIsNotDirectory`, `MakeDir` of an existing path wraps `os.ErrExist`.
-  Transport, rate limit and authorization errors are returned unchanged and
-  never mistaken for a missing file. After `Close` every method returns
-  `fs.ErrFileSystemClosed`.
-- **Permissions.** Dropbox has no permission model, the reported
-  permissions are the constants `dropboxfs.DefaultPermissions` /
-  `dropboxfs.DefaultDirPermissions`.
+  so an existing destination file is deleted first—pinned to the checked
+  revision (`ParentRev`) so a folder or newer file that replaced it
+  concurrently is never deleted. Replaced files remain restorable in Dropbox
+  version history.
+  - Moving onto an existing folder wraps `os.ErrExist`; copying onto an
+    existing folder returns `fs.ErrIsDirectory`.
+  - Moving a folder onto a file returns `fs.ErrIsNotDirectory`; moving a
+    folder into itself wraps `os.ErrInvalid`.
+  - The source is verified on the server before any destination file is
+    deleted, so copying a cached path that became a folder returns
+    `fs.ErrIsDirectory` and leaves the destination intact.
+- **Remove.** `Remove` and `RemoveAll` reject the root directory `/` with an
+  error wrapping `os.ErrInvalid`. Because the Dropbox API deletes folders
+  recursively, `Remove` always checks the path type on the server (never the
+  cache) and returns `fs.ErrDirectoryNotEmpty` for non-empty folders. Files
+  are deleted only at their checked revision; content added to an empty folder
+  between the check and deletion is deleted with it.
+- **Cache.** When `Options.CacheTimeout` is set, metadata from `Stat`,
+  listings, and writes is cached under case-insensitive keys (capped at
+  10,000 entries, evicting expired entries). Every write invalidates affected
+  entries, including entries below moved or deleted folders.
+- **Errors.** Missing paths wrap `os.ErrNotExist`, reading or writing a folder
+  returns `fs.ErrIsDirectory`, listing a file or writing below one returns
+  `fs.ErrIsNotDirectory`, and `MakeDir` on an existing path wraps
+  `os.ErrExist`. Transport, rate-limit, and authorization errors are returned
+  unchanged and never mistaken for a missing file. After `Close`, every method
+  returns `fs.ErrFileSystemClosed`.
+- **Permissions.** Dropbox has no permission model; reported permissions are
+  `dropboxfs.DefaultPermissions` and `dropboxfs.DefaultDirPermissions`.
 
 ## Testing
 
-The tests run offline without any configuration: `TestConformance` runs
-the go-fs conformance suite against an in-memory fake of the Dropbox files
-API (`fakeclient_test.go`) that models its case-insensitive paths, conflicts,
-pagination and upload sessions. `TestConformanceOnline` runs the suite
-against a real Dropbox account and skips unless `DROPBOX_ACCESS_TOKEN` is
-set, so `go test ./...` stays green without credentials:
+Unit tests run offline without any configuration: `TestConformance` runs the
+go-fs conformance suite against an in-memory fake of the Dropbox files API
+(`fakeclient_test.go`) that models case-insensitive paths, conflicts,
+pagination, and upload sessions. `TestConformanceOnline` runs against a real
+Dropbox account and skips unless `DROPBOX_ACCESS_TOKEN` is set:
 
 ```bash
 go test ./...
 ```
 
-Running the live test is a manual step. **Never commit a token**: export it
-in the shell that runs the tests, don't write it into a file inside the
+Running the live test is a manual step. **Never commit a token**: export it in
+the shell running the tests rather than writing it into a file in the
 repository.
 
 ### 1. Create a Dropbox app and an access token
@@ -154,40 +174,40 @@ repository.
 1. Open the [Dropbox App Console](https://www.dropbox.com/developers/apps)
    and click *Create app*.
 2. Choose *Scoped access* and the **App folder** access type, then name the
-   app. App folder access confines everything the tests do to
-   `Apps/<app name>/` and keeps the rest of the Dropbox out of reach — see
-   the warning below for why that matters.
-3. On the app's *Permissions* tab enable these scopes and click *Submit*:
+   app. App folder access confines all test operations to `Apps/<app name>/`
+   and keeps the rest of your Dropbox out of reach.
+3. On the app's *Permissions* tab, enable these scopes and click *Submit*:
 
-   | Scope                  | Used for                               |
-   | ---------------------- | -------------------------------------- |
-   | `account_info.read`    | the account id that becomes the prefix |
-   | `files.metadata.read`  | `Stat`, `ListDir`                      |
-   | `files.metadata.write` | `MakeDir`, `Move`, `Remove`            |
-   | `files.content.read`   | `OpenReader`, `ReadAll`                |
-   | `files.content.write`  | `OpenWriter`, `WriteAll`, `CopyFile`   |
+   | Scope | Used for |
+   |---|---|
+   | `account_info.read` | account ID that becomes the prefix |
+   | `files.metadata.read` | `Stat`, `ListDir` |
+   | `files.metadata.write` | `MakeDir`, `Move`, `Remove` |
+   | `files.content.read` | `OpenReader`, `ReadAll` |
+   | `files.content.write` | `OpenWriter`, `WriteAll`, `CopyFile` |
 
-4. Back on the *Settings* tab, click *Generate* under *Generated access
-   token* and copy the token. Generate it **after** submitting the scopes,
-   a token issued earlier does not carry them.
+4. Back on the *Settings* tab, click *Generate* under *Generated access token*
+   and copy the token. Generate it **after** submitting the scopes; tokens
+   issued earlier do not carry newly added scopes.
 
-The generated token is short-lived (4 hours), generate a new one for each
-test session.
+Generated tokens expire after 4 hours; generate a fresh one for each test
+session.
 
 ### 2. Set the environment variables
 
-| Variable               | Required | Default        | Meaning                                                |
-| ---------------------- | -------- | -------------- | ------------------------------------------------------ |
-| `DROPBOX_ACCESS_TOKEN` | yes      | —              | the token from step 1, the live test skips without it  |
-| `DROPBOX_TEST_DIR`     | no       | `/go-fs-test`  | directory the conformance suite works in               |
-| `DROPBOX_MUTE`         | no       | unset          | `true` or `1` mutes the Dropbox change notifications   |
+| Variable | Required | Default | Meaning |
+|---|---|---|---|
+| `DROPBOX_ACCESS_TOKEN` | yes | — | access token from step 1 (live test skips without it) |
+| `DROPBOX_TEST_DIR` | no | `/go-fs-test` | directory the conformance suite operates in |
+| `DROPBOX_MUTE` | no | unset | `true` or `1` mutes Dropbox change notifications |
 
-> **Warning:** the conformance suite creates, overwrites and deletes files
-> below `DROPBOX_TEST_DIR` and removes everything inside that directory when
-> it is done. Point it at a directory that exists only for testing, never at
-> one holding real data. With an App folder app the path is relative to the
-> app folder, so the default `/go-fs-test` becomes
-> `Apps/<app name>/go-fs-test` and nothing outside it can be touched.
+> [!WARNING]
+> The conformance suite creates, overwrites, and deletes files below
+> `DROPBOX_TEST_DIR` and removes everything inside that directory when done.
+> Point it only at a dedicated test directory, never at real data. With an
+> App folder app, the path is relative to the app folder, so the default
+> `/go-fs-test` maps to `Apps/<app name>/go-fs-test` and nothing outside it
+> can be touched.
 
 ### 3. Run the tests
 
@@ -197,20 +217,25 @@ cd dropboxfs
 go test -v ./...
 ```
 
-The space in front of `export` is intentional: it keeps the token out of the
-shell history, provided the shell is configured for it
-(`HISTCONTROL=ignorespace` in bash, `setopt HIST_IGNORE_SPACE` in zsh;
-neither is on by default).
+The leading space before `export` keeps the token out of shell history when
+history ignoring is enabled (`HISTCONTROL=ignorespace` in bash,
+`setopt HIST_IGNORE_SPACE` in zsh; neither is on by default).
 
-Only the live conformance suite:
+To run only the live conformance suite:
 
 ```bash
 go test -v -run 'TestConformanceOnline$' ./...
 ```
 
 If the tests fail with `expired_access_token`, generate a new token. If they
-fail with `missing_scope`, the app is missing one of the scopes from the
-table above — add it and generate a new token afterwards.
+fail with `missing_scope`, enable the missing scope from the table above and
+generate a new token afterward.
+
+## See also
+
+- [How to connect a remote backend](../docs/howto-connect-a-remote-backend.md)
+- [FileSystem interfaces reference](../docs/reference-filesystem-interfaces.md)
+- [Errors reference](../docs/reference-errors.md)
 
 ## License
 

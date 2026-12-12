@@ -33,12 +33,14 @@ build it with `go tool -n`, which prints the path of the executable:
 GOWORK=off "$(go tool -n govulncheck)" ./...
 ```
 
-`../test-workspace.sh` runs the checks of the GitHub Actions workflow for
+[`../test-workspace.sh`](../test-workspace.sh) runs the checks of the GitHub Actions workflow for
 every module of the workspace: the cross-compile of the root module,
 `go mod tidy -diff`, a build without the workspace, `go vet`, the tests with
-the race detector, staticcheck, gosec and govulncheck.
+the race detector, `staticcheck`, `gosec`, and `govulncheck`.
 
 ## Upgrading
+
+From the repository root:
 
 ```bash
 go -C tools get -u tool
@@ -49,7 +51,7 @@ Then run `./test-workspace.sh` from the repository root and fix whatever
 the new versions report.
 
 This module is not tagged and not released: it is not imported by anything,
-and `../tag-release.sh` skips it when it tags the other modules in lockstep.
+and [`../tag-release.sh`](../tag-release.sh) skips it when it tags the other modules in lockstep.
 
 ## License
 
