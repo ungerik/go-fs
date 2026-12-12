@@ -19,18 +19,18 @@ use (
 	./webdavfs
 )
 
-replace unger.software/go-fs v1.0.0 => .
+replace unger.software/go-fs v1.0.1 => .
 
-replace unger.software/go-fs/azureblobfs v1.0.0 => ./azureblobfs
+replace unger.software/go-fs/azureblobfs v1.0.1 => ./azureblobfs
 
-replace unger.software/go-fs/dropboxfs v1.0.0 => ./dropboxfs
+replace unger.software/go-fs/dropboxfs v1.0.1 => ./dropboxfs
 
-replace unger.software/go-fs/ftpfs v1.0.0 => ./ftpfs
+replace unger.software/go-fs/ftpfs v1.0.1 => ./ftpfs
 
-replace unger.software/go-fs/s3fs v1.0.0 => ./s3fs
+replace unger.software/go-fs/s3fs v1.0.1 => ./s3fs
 
-replace unger.software/go-fs/sftpfs v1.0.0 => ./sftpfs
+replace unger.software/go-fs/sftpfs v1.0.1 => ./sftpfs
 
-replace unger.software/go-fs/smbfs v1.0.0 => ./smbfs
+replace unger.software/go-fs/smbfs v1.0.1 => ./smbfs
 
-replace unger.software/go-fs/webdavfs v1.0.0 => ./webdavfs
+replace unger.software/go-fs/webdavfs v1.0.1 => ./webdavfs
