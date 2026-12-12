@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 // TestItemURL checks the path-based addressing of items,

@@ -16,7 +16,7 @@ from anywhere in your program.
 Get a separate backend module together with the core module, at the same version:
 
 ```bash
-go get unger.software/go-fs unger.software/go-fs/s3fs # or sftpfs, ftpfs, smbfs, webdavfs, azureblobfs, dropboxfs, gitfs
+go get unger.software/go-fs unger.software/go-fs/s3fs # or sftpfs, ftpfs, smbfs, webdavfs, azureblobfs, dropboxfs, onedrivefs, gitfs
 ```
 
 ## Quick reference
@@ -30,6 +30,7 @@ go get unger.software/go-fs unger.software/go-fs/s3fs # or sftpfs, ftpfs, smbfs,
 | [WebDAV](#webdav) | `.../webdavfs` | `New`, `NewAndRegister` | `webdav://[<user>@]<host><base path>` | Read/Write |
 | [Azure Blob](#azure-blob-storage) | `.../azureblobfs` | `New`, `NewAndRegister`, `NewFromConnectionString` | `azblob://<host>/<container>` | Read/Write |
 | [Dropbox](#dropbox) | `.../dropboxfs` | `New`, `NewAndRegister` | `dropbox://<account-id>` | Read/Write |
+| [OneDrive and SharePoint](#onedrive-and-sharepoint) | `.../onedrivefs` | `New`, `NewAndRegister` | `onedrive://<drive-id>` | Read/Write |
 | [HTTP](#http-read-only) | root (`.../httpfs`) | blank import, `New`, `NewAndRegister` | `http://`, `https://`, or custom | Read-only |
 | [Git](#git-repository-read-only) | `.../gitfs` | `New` | `git+<repo URL>@<ref>` | Read-only |
 
@@ -420,7 +421,7 @@ import (
     "golang.org/x/oauth2/clientcredentials"
 
     fs "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/onedrivefs"
+    "unger.software/go-fs/onedrivefs"
 )
 
 secret := os.Getenv("ONEDRIVE_CLIENT_SECRET")

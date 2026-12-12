@@ -42,7 +42,7 @@ ones and never changes for its lifetime. It is computed at construction and
 must never block, so it can be read from any code path.
 
 Where the backing store exposes an identifier of its own, that identifier is
-used—only `fs.Local` and `dropboxfs` can do this. Remote protocols without a
+used—only `fs.Local`, `dropboxfs` (the account ID) and `onedrivefs` (the drive ID) can do this. Remote protocols without a
 native store ID use the coordinates that identify the store (bucket, container,
 share, connection user/host, or repository URL and ref). In-memory, view, and
 archive file systems use their configured or generated ID.
@@ -64,6 +64,7 @@ two file systems apart, key a cache, or attach metadata; do not parse it. Use
 | `smbfs`                                            | `[<user>@]<host>[:<port>]/<share>` (prefix without `smb://`)                                          |
 | `webdavfs`                                         | `[<user>@]<host><base path>` (prefix without `webdav://`)                                             |
 | `dropboxfs`                                        | Dropbox account ID with its `dbid:` prefix (which the URI prefix omits)                               |
+| `onedrivefs`                                       | Drive ID of the OneDrive or SharePoint document library                                               |
 | `gitfs`                                            | Full prefix (`git+<repository URL>@<escaped ref>`)                                                    |
 
 ## WriteFileSystem (required for writing)
@@ -98,7 +99,7 @@ emulation (via `AppendWriterFileSystem`), and the copy step of a move abort
 the writer when the transfer fails or the context is canceled; otherwise they
 return the error from `Close` joined with the copy error.
 
-The writers of `s3fs`, `azureblobfs`, `dropboxfs`, `webdavfs`, and `ftpfs`,
+The writers of `s3fs`, `azureblobfs`, `dropboxfs`, `onedrivefs`, `webdavfs`, and `ftpfs`,
 the entry writers of `zipfs` and `tarfs`, `fsimpl.NewWriteOnCloseFileBuffer`,
 and `fsimpl.ReadWriteAllSeekCloser` implement `WriteAborter`. Writers that
 write through immediately—such as the local, memory, SFTP, and SMB file
@@ -174,7 +175,7 @@ so it uses the native `Move` where the backend has one.
 
 `ValidateNameFileSystem` lets backends reject names their separator allows
 before a multi-file operation writes anything (`sftpfs`, `ftpfs`, `webdavfs`,
-`smbfs`, `s3fs`, `azureblobfs`, `dropboxfs`, and the `zipfs` and `tarfs`
+`smbfs`, `s3fs`, `azureblobfs`, `dropboxfs`, `onedrivefs`, and the `zipfs` and `tarfs`
 writers implement it):
 
 - **Checked up front:** `CopyFile`, `CopyRecursive`, `Move`, `MoveTo`, and
@@ -279,28 +280,28 @@ the emulation.
 - `✗` — not supported (returns `ErrUnsupported`)
 - `r/o` — read-only backend; write operation does not apply (`ErrReadOnlyFileSystem`)
 
-| Capability               |  s3 | azblob | sftp | ftp | smb | dropbox | webdav | http | git |
-| ------------------------ | :-: | :----: | :--: | :-: | :-: | :-----: | :----: | :--: | :-: |
-| **Reading**              |     |        |      |     |     |         |        |      |     |
-| Exists                   |  –  |   –    |  –   |  –  |  –  |    –    |   –    |  ✓   |  ✓  |
-| ReadAll                  |  ✓  |   ✓    |  –   |  ✓  |  ✓  |    –    |   ✓    |  ✓   |  ✓  |
-| ListDirRecursive         |  ✓  |   ✓    |  ✓   |  ✓  |  –  |    ✓    |   –    |  ✗   |  ✓  |
-| Seeking reads            |  –  |   ✓    |  ✓   |  –  |  ✓  |    –    |   ✓    |  –   |  ✓  |
-| **Writing**              |     |        |      |     |     |         |        |      |     |
-| WriteAll                 |  ✓  |   ✓    |  –   |  ✓  |  ✓  |    ✓    |   ✓    | r/o  | r/o |
-| Append                   |  –  |   –    |  –   |  ✓  |  –  |    –    |   –    | r/o  | r/o |
-| OpenAppendWriter         |  –  |   –    |  ✓   |  ✓  |  ✓  |    –    |   –    | r/o  | r/o |
-| OpenReadWriter           |  ✓  |   ✓    |  ✓   |  ✓  |  ✓  |    ✓    |   –    | r/o  | r/o |
-| Touch                    |  ✓  |   ✓    |  ✓   |  ✓  |  ✓  |    –    |   –    | r/o  | r/o |
-| Truncate                 |  –  |   –    |  ✓   |  –  |  ✓  |    –    |   –    | r/o  | r/o |
-| MakeAllDirs              |  –  |   –    |  ✓   |  –  |  ✓  |    –    |   –    | r/o  | r/o |
-| RemoveAll                |  ✓  |   ✓    |  ✓   |  ✓  |  ✓  |    ✓    |   ✓    | r/o  | r/o |
-| CopyFile (server-side)   |  ✓  |   ✓    |  –   |  –  |  –  |    ✓    |   ✓    | r/o  | r/o |
-| Move                     |  –  |   ✓    |  ✓   |  ✓  |  ✓  |    ✓    |   ✓    | r/o  | r/o |
-| ValidateName             |  ✓  |   ✓    |  ✓   |  ✓  |  ✓  |    ✓    |   ✓    | r/o  | r/o |
-| **Capabilities**         |     |        |      |     |     |         |        |      |     |
-| SetPermissions           |  ✗  |   ✗    |  ✓   |  ✗  |  ✓  |    ✗    |   ✗    | r/o  | r/o |
-| Symbolic links           |  ✗  |   ✗    |  ✓   |  ✗  |  ✓  |    ✗    |   ✗    |  ✗   |  ✗  |
+| Capability               |  s3 | azblob | sftp | ftp | smb | dropbox | onedrive | webdav | http | git |
+| ------------------------ | :-: | :----: | :--: | :-: | :-: | :-----: | :------: | :----: | :--: | :-: |
+| **Reading**              |     |        |      |     |     |         |          |        |      |     |
+| Exists                   |  –  |   –    |  –   |  –  |  –  |    –    |    –     |   –    |  ✓   |  ✓  |
+| ReadAll                  |  ✓  |   ✓    |  –   |  ✓  |  ✓  |    –    |    –     |   ✓    |  ✓   |  ✓  |
+| ListDirRecursive         |  ✓  |   ✓    |  ✓   |  ✓  |  –  |    ✓    |    –     |   –    |  ✗   |  ✓  |
+| Seeking reads            |  –  |   ✓    |  ✓   |  –  |  ✓  |    –    |    –     |   ✓    |  –   |  ✓  |
+| **Writing**              |     |        |      |     |     |         |          |        |      |     |
+| WriteAll                 |  ✓  |   ✓    |  –   |  ✓  |  ✓  |    ✓    |    ✓     |   ✓    | r/o  | r/o |
+| Append                   |  –  |   –    |  –   |  ✓  |  –  |    –    |    –     |   –    | r/o  | r/o |
+| OpenAppendWriter         |  –  |   –    |  ✓   |  ✓  |  ✓  |    –    |    –     |   –    | r/o  | r/o |
+| OpenReadWriter           |  ✓  |   ✓    |  ✓   |  ✓  |  ✓  |    ✓    |    –     |   –    | r/o  | r/o |
+| Touch                    |  ✓  |   ✓    |  ✓   |  ✓  |  ✓  |    –    |    ✓     |   –    | r/o  | r/o |
+| Truncate                 |  –  |   –    |  ✓   |  –  |  ✓  |    –    |    –     |   –    | r/o  | r/o |
+| MakeAllDirs              |  –  |   –    |  ✓   |  –  |  ✓  |    –    |    –     |   –    | r/o  | r/o |
+| RemoveAll                |  ✓  |   ✓    |  ✓   |  ✓  |  ✓  |    ✓    |    ✓     |   ✓    | r/o  | r/o |
+| CopyFile (server-side)   |  ✓  |   ✓    |  –   |  –  |  –  |    ✓    |    ✓     |   ✓    | r/o  | r/o |
+| Move                     |  –  |   ✓    |  ✓   |  ✓  |  ✓  |    ✓    |    ✓     |   ✓    | r/o  | r/o |
+| ValidateName             |  ✓  |   ✓    |  ✓   |  ✓  |  ✓  |    ✓    |    ✓     |   ✓    | r/o  | r/o |
+| **Capabilities**         |     |        |      |     |     |         |          |        |      |     |
+| SetPermissions           |  ✗  |   ✗    |  ✓   |  ✗  |  ✓  |    ✗    |    ✗     |   ✗    | r/o  | r/o |
+| Symbolic links           |  ✗  |   ✗    |  ✓   |  ✗  |  ✓  |    ✗    |    ✗     |   ✗    |  ✗   |  ✗  |
 
 Notes on specific backends and built-in file systems:
 

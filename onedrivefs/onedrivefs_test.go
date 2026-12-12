@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/fstest"
+	"unger.software/go-fs"
+	"unger.software/go-fs/fstest"
 )
 
 // Small upload limits for the tests, so that the conformance suite's

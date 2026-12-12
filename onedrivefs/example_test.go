@@ -7,8 +7,8 @@ import (
 
 	"golang.org/x/oauth2/clientcredentials"
 
-	"github.com/ungerik/go-fs"
-	"github.com/ungerik/go-fs/onedrivefs"
+	"unger.software/go-fs"
+	"unger.software/go-fs/onedrivefs"
 )
 
 // ExampleNew connects to the default document library of a SharePoint

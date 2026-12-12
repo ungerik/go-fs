@@ -10,7 +10,7 @@ of a SharePoint site.
 Get the backend together with the go-fs core module, at the same version:
 
 ```bash
-go get github.com/ungerik/go-fs@v1.0.0-rc.8 github.com/ungerik/go-fs/onedrivefs@v1.0.0-rc.8
+go get unger.software/go-fs unger.software/go-fs/onedrivefs
 ```
 
 ## Usage
@@ -22,8 +22,8 @@ import (
 
     "golang.org/x/oauth2/clientcredentials"
 
-    "github.com/ungerik/go-fs"
-    "github.com/ungerik/go-fs/onedrivefs"
+    "unger.software/go-fs"
+    "unger.software/go-fs/onedrivefs"
 )
 
 func main() {

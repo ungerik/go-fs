@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 // isConflict reports whether err is an error response of the

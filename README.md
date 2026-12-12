@@ -12,9 +12,10 @@
 > replace the old path in your imports and `go.mod`.
 
 One file API for Go over the local disk, memory, S3, Azure Blob Storage, SFTP,
-FTP, SMB, WebDAV, Dropbox, HTTP, git repositories, and ZIP and tar archives. A
-file is a path or URI string like `s3://bucket/report.pdf`, and the same code
-reads, writes, lists, copies, and moves files on every backend.
+FTP, SMB, WebDAV, Dropbox, OneDrive and SharePoint, HTTP, git repositories, and
+ZIP and tar archives. A file is a path or URI string like
+`s3://bucket/report.pdf`, and the same code reads, writes, lists, copies, and
+moves files on every backend.
 
 **Contents:** [Install](#install) · [Example](#example) · [Features](#features) · [Safety guarantees](#safety-guarantees) · [File system implementations](#file-system-implementations) · [Command line tool](#command-line-tool) · [Core API tour](#core-api-tour) · [Implementing a file system](#implementing-a-file-system) · [Documentation](#documentation)
 
@@ -32,7 +33,7 @@ remote backends are separate Go modules so you only pull in the SDKs you use —
 get them together with the core module at the same version:
 
 ```bash
-go get unger.software/go-fs unger.software/go-fs/s3fs # or azureblobfs, sftpfs, ftpfs, smbfs, webdavfs, dropboxfs, gitfs
+go get unger.software/go-fs unger.software/go-fs/s3fs # or azureblobfs, sftpfs, ftpfs, smbfs, webdavfs, dropboxfs, onedrivefs, gitfs
 ```
 
 ## Example
@@ -130,7 +131,7 @@ across backends — before writing anything wherever possible:
   exposes them, setuid/setgid/sticky bits are not copied, and deleting the root
   directory fails with `os.ErrInvalid`.
 - **Failed uploads are aborted, not committed.** Object-store and streaming
-  writers (`s3fs`, `azureblobfs`, `dropboxfs`, `webdavfs`, `ftpfs`,
+  writers (`s3fs`, `azureblobfs`, `dropboxfs`, `onedrivefs`, `webdavfs`, `ftpfs`,
   `zipfs.Writer`, `tarfs.Writer`) implement `fs.WriteAborter`; failed or
   canceled copies call `Abort` instead of committing partial data. Azure Blob
   moves pin copies and deletes to ETags so concurrent writes are not lost.
@@ -143,14 +144,16 @@ across backends — before writing anything wherever possible:
   symlinks inside the root are still followed), and `OverlayFileSystem` writes
   only to its upper layer.
 - **Protocol injection and credential leaks are blocked.** `ftpfs` rejects CR,
-  LF, and NUL; `sftpfs` and `tarfs.Writer` reject NUL directly (and `webdavfs`
-  and `dropboxfs` reject NUL in `ValidateName`); `ftpfs`, `sftpfs`, and
+  LF, and NUL; `sftpfs` and `tarfs.Writer` reject NUL directly (and `webdavfs`,
+  `dropboxfs` and `onedrivefs` reject NUL in `ValidateName`); `ftpfs`, `sftpfs`, and
   `webdavfs` reject backslashes by default. `sftpfs`, `ftpfs`, and `smbfs`
   reject unencoded `@` after the host (and `webdavfs` rejects it when it could
   terminate an embedded password), `webdavfs` blocks cross-host/downgrade
   redirects by default, and credentials/SAS tokens are redacted from errors
   across `fs.Invalid`, `httpfs`, `sftpfs`, `ftpfs`, `smbfs`, `webdavfs`,
-  `gitfs`, `azureblobfs`, and `s3fs`.
+  `gitfs`, `azureblobfs`, and `s3fs`. `onedrivefs` sends its access token only
+  to the Graph API and keeps the pre-authenticated download and upload URLs out
+  of errors.
 
 See [Copy, move and compare](docs/howto-copy-move-and-compare.md),
 [Work with archives](docs/howto-work-with-archives.md),
@@ -182,6 +185,7 @@ Constructors follow one convention:
 | [`smbfs`](smbfs/README.md) | `smb://[<user>@]<host>[:<port>]/<share>` | `smbfs.Dial`, `DialAndRegister`, `EnsureRegistered` | yes | yes |
 | [`webdavfs`](webdavfs/README.md) | `webdav://[<user>@]<host><base path>` | `webdavfs.New`, `NewAndRegister` | yes | yes |
 | [`dropboxfs`](dropboxfs/README.md) | `dropbox://<account id without "dbid:">` | `dropboxfs.New`, `NewAndRegister` | yes | yes |
+| [`onedrivefs`](onedrivefs/README.md) | `onedrive://<drive id>` | `onedrivefs.New`, `NewAndRegister` | yes | yes |
 | [`gitfs`](gitfs/README.md) | `git+<repository URL>@<ref>` | `gitfs.New` | yes | no |
 | [`zipfs`](zipfs/README.md) | `zip://<id>` | `zipfs.NewReader`, `NewWriter` | reader | writer |
 | [`tarfs`](tarfs/README.md) | `tar://<id>` | `tarfs.NewReader`, `NewWriter` | reader | writer |
@@ -192,7 +196,7 @@ Constructors follow one convention:
 | Built-in (`OverlayFileSystem`) | `overlay://<id>` | `fs.NewOverlayFileSystem(base, upper, id)`, `NewOverlayFileSystemAndRegister` | yes | yes |
 
 `httpfs`, `zipfs`, `tarfs`, and `multipartfs` live in the root module; the
-other 8 remote backends are separate Go modules (`gitfs` uses only the standard
+other 9 remote backends are separate Go modules (`gitfs` uses only the standard
 library). For archive, form, memory, standard-library, sub, and overlay file
 systems, an empty `id` generates a random ID (the `…AndRegister` variants
 require an explicit ID).
