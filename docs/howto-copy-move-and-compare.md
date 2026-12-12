@@ -39,7 +39,7 @@ The rules for the destination:
   are written in place, so a failed copy can leave them partial.
 
 When source and destination are on the same file system and it implements
-`CopyFileSystem`, the copy runs server-side — S3, Azure, Dropbox, and WebDAV
+`CopyFileSystem`, the copy runs server-side — S3, Azure, Dropbox, OneDrive, and WebDAV
 never move bytes through your process. Copying a file onto itself is always a
 no-op, preventing accidental self-truncation.
 

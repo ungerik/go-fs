@@ -7,8 +7,8 @@ Public, dependency-light Go library. Repo-specific rules that override the globa
   pull extra dependencies into every consumer. Sentinel and typed errors live in
   `errors.go`.
 - **Multi-module workspace:** `go.work` lists the root module and the backend modules
-  (`azureblobfs`, `dropboxfs`, `ftpfs`, `gitfs`, `s3fs`, `sftpfs`, `smbfs`, `webdavfs`), the
-  `cmd/gofs` command line tool and `tools`. Run `./test-workspace.sh` to test
+  (`azureblobfs`, `dropboxfs`, `ftpfs`, `gitfs`, `onedrivefs`, `s3fs`, `sftpfs`, `smbfs`,
+  `webdavfs`), the `cmd/gofs` command line tool and `tools`. Run `./test-workspace.sh` to test
   and lint every module. Keep the `replace unger.software/go-fs => ..` + placeholder
   pseudo-version pattern in the backend `go.mod` files. `cmd/gofs` is the exception: it
   requires released versions of the go-fs modules without `replace`, so that

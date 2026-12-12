@@ -10,7 +10,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/ungerik/go-fs"
+	"unger.software/go-fs"
 )
 
 const (
