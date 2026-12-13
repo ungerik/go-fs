@@ -5,11 +5,12 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses Go's `vMAJOR.MINOR.PATCH` tag scheme.
 
-## [Unreleased]
+## [v1.1.0] - 2026-12-13
 
 OneDrive and SharePoint document libraries join the backends. The new module
 passes the conformance suite against an offline fake of the Microsoft Graph
-API; it has not yet been verified against a live drive.
+API and against a live OneDrive Personal drive; OneDrive for Business and
+SharePoint have not yet been tested live.
 
 ### Added
 
@@ -24,8 +25,8 @@ API; it has not yet been verified against a live drive.
   larger than 4 MiB use upload sessions, throttled requests are retried after
   their `Retry-After` delay or exponential backoff, reads are retried after
   a connection reset, paths with a backslash (which OneDrive takes for a
-  separator) are rejected, and `ValidateName` rejects names OneDrive and
-  SharePoint do not allow. A move or copy never deletes its
+  separator) or invalid UTF-8 are rejected, and `ValidateName` rejects names
+  OneDrive and SharePoint do not allow. A move or copy never deletes its
   source: existing destination files are replaced only at their checked ETag,
   and a destination the server treats as an alias of the source is renamed (or
   treated as a no-op for copy) rather than deleted.

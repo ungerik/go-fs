@@ -915,7 +915,7 @@ all active watches.
 
 **Effort:** M
 **Priority:** P3
-**Depends on:** Verify onedrivefs against a real drive
+**Depends on:** Verify onedrivefs against OneDrive for Business and SharePoint
 
 ### Google Drive backend
 
@@ -1152,7 +1152,7 @@ cache are open items above.
 **Effort:** L
 **Priority:** P2
 **Depends on:** None
-**Completed:** unreleased (2026-11-06)
+**Completed:** v1.1.0 (2026-12-13)
 
 ### Don't trust the S3 paginator on a truncated page without a token
 
