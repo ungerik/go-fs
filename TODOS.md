@@ -927,7 +927,7 @@ showed that `Touch` set them again in lower case, as the SDK lists them;
 **Effort:** S
 **Priority:** P0
 **Depends on:** An Azure storage account and credentials
-**Completed:** 2026-11-02 (unreleased)
+**Completed:** v1.0.2 (2026-12-13)
 
 ### Release v1.0.0
 

@@ -5,7 +5,11 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses Go's `vMAJOR.MINOR.PATCH` tag scheme.
 
-## [Unreleased]
+## [v1.0.2] - 2026-12-13
+
+A patch release for azureblobfs, now tested against a real Azure storage
+account: `Touch` keeps the case of metadata names on Azure. The other modules
+are unchanged.
 
 ### Added
 
@@ -20,9 +24,13 @@ and this project uses Go's `vMAJOR.MINOR.PATCH` tag scheme.
   it set the metadata again with the names as the SDK lists them, in lower
   case, while Azure keeps the case they were set with. `Touch` now sets the
   content headers of the blob again (Set Blob Properties), which updates the
-  modification time as well and leaves the metadata alone. It needs the read
-  permission (`GetProperties`) instead of the list permission for an
-  existing blob.
+  modification time as well and leaves the metadata alone. `Touch` now needs
+  the read permission (`GetProperties`) for every path: for an existing blob
+  instead of the list permission, for a missing path in addition to the list
+  and create permissions.
+- azureblobfs `Touch` failed on Azure for a blob that another client deleted
+  while `Touch` ran, with an error that didn't wrap `os.ErrNotExist`; it now
+  succeeds, like for a blob replaced in the meantime.
 
 ## [1.0.1] - 2026-12-11
 
