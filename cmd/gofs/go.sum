@@ -194,7 +194,7 @@ unger.software/go-fs/dropboxfs v1.1.0 h1:GrpmEd32kp3x+/Tu6OHO2YvXeiQcTg6HokACDfa
 unger.software/go-fs/dropboxfs v1.1.0/go.mod h1:cGHhaamJWKUF9AAkYhpMSAHMc89EbnqfKsx0z8OqeaM=
 unger.software/go-fs/ftpfs v1.1.0 h1:C9AZHspWel5af4SxrutUjTd/Zs4yk0je0pfQxDr2k+0=
 unger.software/go-fs/ftpfs v1.1.0/go.mod h1:gGqZZY+ikRrRboCAYkK7PhLMk2/9bRdULttpseH12cI=
-unger.software/go-fs/s3fs v1.1.0 h1:4rU1goZq/62rk9E78WbaYQZKoH5JUSr6GGjUQ09YNwM=
+unger.software/go-fs/s3fs v1.1.0 h1:CzYI4RVdFQuZ4wwEHPtJguKNx7ZAdgmualUFd0biS5w=
 unger.software/go-fs/s3fs v1.1.0/go.mod h1:NNNzp9TmvjXfSKAi4Z6K8RUAhX997BZR2kCzrIREM8g=
 unger.software/go-fs/sftpfs v1.1.0 h1:KT8aDv0/pDUsW2hbizCQMbzT/7KZmaMrC5YRBtBDUvA=
 unger.software/go-fs/sftpfs v1.1.0/go.mod h1:VEI8ClhkuU9OuFvwt9UEKHcFSDdYtbh5zKd1I363UDk=
