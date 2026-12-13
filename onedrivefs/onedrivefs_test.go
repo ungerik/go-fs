@@ -287,6 +287,18 @@ func TestCopyFileAndMove_Errors(t *testing.T) {
 	assert.Zero(t, g.callCount("Copy"))
 
 	assert.ErrorIs(t, f.Move(ctx, "/missing.txt", "/new.txt"), os.ErrNotExist)
+	// Value: protects=a case-only rename of a missing file is fs.ErrDoesNotExist;
+	// fails_when=moveCase returns the raw 400 of OneDrive's PATCH; why_new=only
+	// the Move to another name was tested; seam=none; no_claim=none beyond protects
+	assert.ErrorIs(t, f.Move(ctx, "/missing.txt", "/MISSING.txt"), os.ErrNotExist)
+	// Value: protects=a 400 for an existing file stays the server's error;
+	// fails_when=patchItem takes every 400 for a missing item, so a refused
+	// rename looks like a missing source; why_new=no test refused the PATCH of
+	// an existing file; seam=none; no_claim=which names OneDrive refuses
+	g.setFailNext("Patch", fakeFailure{status: http.StatusBadRequest, code: "invalidRequest"})
+	err := f.Move(ctx, "/file.txt", "/renamed.txt")
+	assert.Equal(t, http.StatusBadRequest, statusOf(err))
+	assert.NotErrorIs(t, err, os.ErrNotExist)
 	assert.ErrorIs(t, f.Move(ctx, "/file.txt", "/"), os.ErrExist)
 	assert.ErrorIs(t, f.Move(ctx, "/file.txt", "/dir/a.txt/x"), fs.ErrIsNotDirectory{})
 	assert.Equal(t, "file", string(g.get("/file.txt").data))
@@ -362,6 +374,62 @@ func TestRootAndEmptyPath(t *testing.T) {
 	assert.ErrorIs(t, f.MakeDir("/", 0), os.ErrExist)
 }
 
+// TestBackslashPath checks that every method refuses a path with a
+// backslash before any request. OneDrive takes a backslash for a separator,
+// like the fake, so `/dir/..\victim.txt` would reach /victim.txt.
+//
+// Value: protects=every method refuses a backslash path before any request;
+// fails_when=a method checks only for an empty path, so Remove, RemoveAll or
+// WriteAll reach /victim.txt through ..\; why_new=StdFS reaches only the read
+// methods; seam=none; no_claim=nothing about which names OneDrive refuses
+func TestBackslashPath(t *testing.T) {
+	testInvalidPath(t, `/dir/..\victim.txt`)
+}
+
+// TestInvalidUTF8Path checks that every method rejects a path with invalid
+// UTF-8 before sending a request.
+//
+// Value: protects=no item is created under a name the caller did not pass;
+// fails_when=checkPath drops the UTF-8 check, so json.Marshal turns \xff
+// into U+FFFD and MakeDir("/\xff") creates "/\uFFFD"; why_new=the fake folds
+// \xff to U+FFFD too, so no other test notices; seam=none; no_claim=nothing
+// about how Graph resolves %FF in a URL path
+func TestInvalidUTF8Path(t *testing.T) {
+	testInvalidPath(t, "/dir/\xff.txt")
+}
+
+// testInvalidPath checks that every method returns os.ErrInvalid for bad
+// without sending a request, and that the existing files stay intact.
+func testInvalidPath(t *testing.T, bad string) {
+	t.Helper()
+	ctx := t.Context()
+	f, g := newTestFS(t)
+	g.put("/victim.txt", []byte("keep"))
+	g.put("/dir/a.txt", []byte("a"))
+	clear(g.calls)
+
+	_, err := f.Stat(bad)
+	assert.ErrorIs(t, err, os.ErrInvalid, "Stat")
+	assert.ErrorIs(t, f.ListDir(ctx, bad, nil, func(*fs.FileInfo) error { return nil }), os.ErrInvalid, "ListDir")
+	_, err = f.OpenReader(bad)
+	assert.ErrorIs(t, err, os.ErrInvalid, "OpenReader")
+	_, err = f.OpenWriter(bad, 0)
+	assert.ErrorIs(t, err, os.ErrInvalid, "OpenWriter")
+	assert.ErrorIs(t, f.WriteAll(ctx, bad, []byte("x"), 0), os.ErrInvalid, "WriteAll")
+	assert.ErrorIs(t, f.MakeDir(bad, 0), os.ErrInvalid, "MakeDir")
+	assert.ErrorIs(t, f.Touch(bad, 0), os.ErrInvalid, "Touch")
+	assert.ErrorIs(t, f.Remove(bad), os.ErrInvalid, "Remove")
+	assert.ErrorIs(t, f.RemoveAll(ctx, bad), os.ErrInvalid, "RemoveAll")
+	assert.ErrorIs(t, f.CopyFile(ctx, bad, "/copy.txt"), os.ErrInvalid, "CopyFile source")
+	assert.ErrorIs(t, f.CopyFile(ctx, "/dir/a.txt", bad), os.ErrInvalid, "CopyFile destination")
+	assert.ErrorIs(t, f.Move(ctx, bad, "/moved.txt"), os.ErrInvalid, "Move source")
+	assert.ErrorIs(t, f.Move(ctx, "/dir/a.txt", bad), os.ErrInvalid, "Move destination")
+
+	assert.Empty(t, g.calls, "no request for an invalid path")
+	assert.Equal(t, "keep", string(g.get("/victim.txt").data))
+	assert.Equal(t, "a", string(g.get("/dir/a.txt").data))
+}
+
 // TestRemove checks that Remove refuses folders with content,
 // deletes only the checked version, and the errors of Remove and RemoveAll.
 func TestRemove(t *testing.T) {
@@ -417,6 +485,25 @@ func TestTouch(t *testing.T) {
 	g.setFailNext("PutContent", fakeFailure{status: http.StatusConflict, code: "nameAlreadyExists"})
 	assert.Error(t, f.Touch("/conflict.txt", 0))
 	assert.Nil(t, g.get("/conflict.txt"))
+
+	// Value: protects=Touch creates a file when the PATCH of the missing path
+	// is answered with 404 instead of OneDrive Personal's 400; fails_when=the
+	// 404 is no longer an fs.ErrDoesNotExist; why_new=the fake answers 400;
+	// seam=none; no_claim=which status OneDrive for Business answers
+	g.setFailNext("Patch", fakeFailure{status: http.StatusNotFound, code: "itemNotFound"})
+	require.NoError(t, f.Touch("/new404.txt", 0))
+	assert.NotNil(t, g.get("/new404.txt"))
+
+	// Value: protects=a failed PATCH of an existing file reaches the caller;
+	// fails_when=Touch takes every PATCH error for a missing file, uploads,
+	// finds the file after the conflict and returns nil; why_new=no test fails
+	// the PATCH of an existing file; seam=none; no_claim=nothing about retries
+	g.setFailNext("Patch", fakeFailure{status: http.StatusInternalServerError})
+	puts := g.callCount("PutContent")
+	err = f.Touch("/existing.txt", 0)
+	assert.Equal(t, http.StatusInternalServerError, statusOf(err))
+	assert.Equal(t, puts, g.callCount("PutContent"), "no upload for an existing file")
+	assert.Equal(t, "keep", string(g.get("/existing.txt").data))
 }
 
 // TestClosedFileSystem verifies that after Close every method

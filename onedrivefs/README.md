@@ -156,7 +156,9 @@ endpoints reject requests that include one. Always pass a plain client in
 - **Backslashes.** OneDrive takes a backslash for a path separator, so a
   path containing `\` is rejected with an error wrapping `os.ErrInvalid`
   instead of addressing another file. OneDrive names can't contain
-  backslashes, so no existing file is out of reach.
+  backslashes, so no existing file is out of reach. A path with invalid
+  UTF-8 is rejected the same way, because the JSON request bodies would
+  replace it with U+FFFD and create an item under another name.
 - **Folders.** Uploads (`WriteAll`, `OpenWriter`) and `Touch` (when creating a
   missing file) create missing parent folders automatically; `MakeDir` does
   not and returns `fs.ErrDoesNotExist` if the parent is missing. A OneNote

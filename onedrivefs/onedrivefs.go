@@ -310,15 +310,19 @@ func (f *fileSystem) file(filePath string) fs.File {
 }
 
 // checkPath returns fs.ErrEmptyPath for an empty path and an error
-// wrapping os.ErrInvalid for a path with a backslash.
+// wrapping os.ErrInvalid for a path with a backslash or invalid UTF-8.
 //
 // OneDrive takes a backslash for a separator, so `sub\file` would address
 // sub/file, and a name like `..\x` a file outside of the directory it is
-// meant to be in. OneDrive names can't contain backslashes, so no existing
-// item is out of reach.
+// meant to be in. Invalid UTF-8 would be replaced with U+FFFD in the JSON
+// bodies of MakeDir, Move and CopyFile, creating an item with another name.
+// OneDrive names can't contain either, so no existing item is out of reach.
 func checkPath(filePath string) error {
 	if filePath == "" {
 		return fs.ErrEmptyPath
+	}
+	if !utf8.ValidString(filePath) {
+		return fmt.Errorf("%w: onedrivefs path %.200q is not valid UTF-8", os.ErrInvalid, filePath)
 	}
 	return fsimpl.CheckNoBackslash("onedrivefs", filePath, "which OneDrive takes for a separator")
 }

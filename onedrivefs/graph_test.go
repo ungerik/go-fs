@@ -84,7 +84,9 @@ func TestRetry(t *testing.T) {
 	assert.Equal(t, calls+1, g.callCount("GetItem"))
 
 	// The end of the context ends the wait for a long or overflowing Retry-After
-	for _, retryAfter := range []string{"60", "99999999999999"} {
+	// 9999999999 seconds overflow time.Duration into a negative delay,
+	// an immediate retry without the clamp
+	for _, retryAfter := range []string{"60", "9999999999", "99999999999999"} {
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		g.setFailNext("ListChildren", fakeFailure{status: http.StatusTooManyRequests, retryAfter: retryAfter})
 		calls := g.callCount("ListChildren")
@@ -108,6 +110,21 @@ func TestRetryTransportError(t *testing.T) {
 	data, err := fs.File(f.Prefix() + "/file.txt").ReadAll(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, "content", string(data))
+
+	// Value: protects=retries after transport errors end; fails_when=the
+	// attempt limit is dropped and a dead server is retried forever;
+	// why_new=only a test timeout caught that; seam=none; no_claim=the exact
+	// count, because http.Transport retries a GET on a reused connection once
+	resets := make([]fakeFailure, 2*(maxRetries+1)+1)
+	for i := range resets {
+		resets[i] = fakeFailure{status: statusReset}
+	}
+	g.setFailNext("Download", resets...)
+	downloads := g.callCount("Download")
+	_, err = fs.File(f.Prefix() + "/file.txt").ReadAll(t.Context())
+	require.Error(t, err)
+	assert.LessOrEqual(t, g.callCount("Download")-downloads, 2*(maxRetries+1))
+	g.setFailNext("Download") // Drop the resets left over
 
 	g.setFailNext("CreateFolder", fakeFailure{status: statusReset})
 	err = f.MakeDir("/dir", 0)
