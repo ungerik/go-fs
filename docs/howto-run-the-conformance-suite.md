@@ -131,6 +131,14 @@ go test -run 'TestConformance/OptionalWrite/Truncate' -v ./...
 The full list of sub-tests is in the
 [fstest reference](reference-fstest.md#sub-tests).
 
+Against a slow remote service the suite can need more than the 10 minute
+default timeout of `go test`; pass a longer one like `-timeout 30m`. If the
+time runs short, the suite skips its remaining sub-tests, still runs
+`Cleanup` and `Close`, and fails with an error asking for a longer `-timeout`
+instead of panicking with its files left in `TestDir`. It estimates the time
+from its slowest sub-test so far, so a sub-test much slower than all before
+it can still run out of time.
+
 ### 5. Opt out of a check temporarily
 
 Minor versions of go-fs may add checks to the suite. When an update adds one
@@ -257,12 +265,15 @@ one `MakeDir`, not recursively, and it requires a missing-path `Stat` to return
 an error wrapping `os.ErrNotExist`. If `TestDir` exists but is a file, the
 message says so.
 
-**`ListDir` lists unexpected entries on a writable file system** — `TestDir`
-was not empty. The suite does not check that before it starts: `WriteSeed`
-writes the seed over what is there and `ReadSeed` only reads the seed files,
-so the extra entries first fail `ListDir`, which expects exactly the seed
-tree. `Cleanup` then deletes everything below `TestDir`, the extra entries
-included, so point `TestDir` at a directory the suite may own.
+**`WriteSeed` fails with `Config.TestDir "…" must be empty, it holds the
+entries […] that are not the suite's`** — `TestDir` of a writable file system
+holds entries that are not part of the seed, at its top or inside a seed
+directory. `WriteSeed` checks that before it writes or removes anything, and
+the suite stops, so it never deletes them. Empty `TestDir` or point it at a
+directory the suite may own. Seed entries and the work directory
+(`fstest-work`) that an earlier run left behind when it ended before its
+`Cleanup` sub-test don't fail the check: `WriteSeed` overwrites the seed files
+and removes the work directory.
 
 **`ReadSeed` fails on a read-only file system** — a seed file or directory in
 `TestDir` is missing or differs from `Config.Seed`. The suite compares content,

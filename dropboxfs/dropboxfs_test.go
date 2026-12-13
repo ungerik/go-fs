@@ -3,9 +3,11 @@ package dropboxfs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"unger.software/go-fs"
+	"unger.software/go-fs/fsimpl"
 	"unger.software/go-fs/fstest"
 )
 
@@ -60,14 +63,7 @@ func TestConformance(t *testing.T) {
 // TestConformanceOnline runs the conformance suite against a real
 // Dropbox account if DROPBOX_ACCESS_TOKEN is set, see README.md.
 func TestConformanceOnline(t *testing.T) {
-	accessToken := os.Getenv("DROPBOX_ACCESS_TOKEN")
-	if accessToken == "" {
-		t.Skip("Skipping Dropbox filesystem test: DROPBOX_ACCESS_TOKEN environment variable not set")
-	}
-	testDir := os.Getenv("DROPBOX_TEST_DIR")
-	if testDir == "" {
-		testDir = "/go-fs-test"
-	}
+	accessToken, _, testDir := newOnlineRunDir(t)
 	mute := os.Getenv("DROPBOX_MUTE") == "true" || os.Getenv("DROPBOX_MUTE") == "1"
 
 	dbfs, err := New(t.Context(), accessToken, &Options{CacheTimeout: 5 * time.Minute, Mute: mute})
@@ -85,6 +81,192 @@ func TestConformanceOnline(t *testing.T) {
 		Prefix:  dbfs.Prefix(),
 		TestDir: testDir,
 	})
+}
+
+// TestValidateNameOnline checks against a real Dropbox account that
+// ValidateName rejects exactly the names that the API refuses of the
+// names that the Dropbox apps don't sync, like the files that Windows and
+// macOS create in every folder, and of names with a backslash or a trailing
+// space, so a copy of such a folder fails before it writes anything. Every name that ValidateName accepts must be
+// written and listed with that name.
+func TestValidateNameOnline(t *testing.T) {
+	_, dbfs, testDir := newOnlineRunDir(t)
+	ctx := t.Context()
+	names := []string{
+		"desktop.ini", "Desktop.ini",
+		"thumbs.db", "Thumbs.db",
+		".ds_store", ".DS_Store",
+		"icon\r", "Icon\r",
+		".dropbox", ".dropbox.attr",
+		".DROPBOX", ".Dropbox.Attr", ".dropbox.cache",
+		"~$document.docx", "~$", "a~$b.txt",
+		".~lock.document.odt#", ".~", "a.~b",
+		"~document.tmp", "~document.TMP", "~document.txt", "document.tmp", "~.tmp",
+		// Refused with path/malformed_path
+		`back\slash.txt`, "trailing ",
+	}
+	var written []string
+	for _, name := range names {
+		err := dbfs.WriteAll(ctx, path.Join(testDir, name), []byte(name), 0)
+		validateErr := dbfs.ValidateName(name)
+		switch {
+		case err != nil && validateErr == nil:
+			t.Errorf("Dropbox refuses the name %q that ValidateName accepts: %v", name, err)
+		case err == nil && validateErr != nil:
+			t.Errorf("ValidateName rejects the name %q that Dropbox writes: %v", name, validateErr)
+		case err != nil && !isNameRefusal(err):
+			// A rate limit or a network error doesn't show that Dropbox refuses the name
+			t.Errorf("writing the name %q that ValidateName rejects failed for another reason than the name: %v", name, err)
+		case err != nil:
+			t.Logf("Dropbox refuses the name %q that ValidateName rejects: %v", name, err)
+		default:
+			written = append(written, name)
+		}
+	}
+	var listed []string
+	err := dbfs.ListDir(ctx, testDir, nil, func(info *fs.FileInfo) error {
+		listed = append(listed, info.Name)
+		return nil
+	})
+	require.NoError(t, err, "ListDir")
+	assert.ElementsMatch(t, written, listed, "ListDir must list the written names as they were written")
+}
+
+// isNameRefusal reports if err is the refusal of the Dropbox API
+// to store a name, path/disallowed_name or path/malformed_path.
+func isNameRefusal(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, files.WriteErrorDisallowedName) || strings.Contains(msg, files.WriteErrorMalformedPath)
+}
+
+// newOnlineRunDir returns the access token of DROPBOX_ACCESS_TOKEN,
+// a file system for it and a new run directory below DROPBOX_TEST_DIR
+// that is removed at the end of the test, or skips the test if
+// DROPBOX_ACCESS_TOKEN is not set.
+//
+// Every run works in its own directory, so neither the existence of
+// DROPBOX_TEST_DIR nor the directories of other runs, also concurrent
+// ones, affect it. The directories of runs that started more than
+// staleRunAge ago, which a test binary that was killed left behind,
+// are removed.
+func newOnlineRunDir(t *testing.T) (accessToken string, dbfs *fileSystem, runDir string) {
+	t.Helper()
+	accessToken = os.Getenv("DROPBOX_ACCESS_TOKEN")
+	if accessToken == "" {
+		t.Skip("Skipping Dropbox filesystem test: DROPBOX_ACCESS_TOKEN environment variable not set")
+	}
+	baseDir := os.Getenv("DROPBOX_TEST_DIR")
+	if baseDir == "" {
+		baseDir = "/go-fs-test"
+	}
+
+	// The conformance suite closes the file system it tests in its Close
+	// sub-test, so the run directory is removed with another instance
+	newFS, err := New(t.Context(), accessToken, nil)
+	require.NoError(t, err, "New")
+	dbfs = newFS.(*fileSystem)
+	t.Cleanup(func() { _ = dbfs.Close() })
+	now := time.Now()
+	removeStaleRunDirs(t, dbfs, baseDir, now)
+	runDir = path.Join(baseDir, runDirPrefix+now.UTC().Format(runDirTimeFormat)+"-"+fsimpl.RandomString())
+	t.Logf("running in %s", runDir)
+	t.Cleanup(func() {
+		// t.Context() is canceled when the cleanup functions run
+		if err := dbfs.RemoveAll(context.Background(), runDir); err != nil {
+			t.Errorf("removing the run directory %s: %v", runDir, err)
+		}
+	})
+	return accessToken, dbfs, runDir
+}
+
+const (
+	// runDirPrefix starts the names of the run directories
+	// of newOnlineRunDir, followed by the start time
+	// in runDirTimeFormat, a dash and a random string.
+	runDirPrefix     = "run-"
+	runDirTimeFormat = "20060102T150405Z"
+	// staleRunAge is the age of a run directory after which its run can't
+	// be running anymore, its test binary was killed before it removed it.
+	staleRunAge = 24 * time.Hour
+)
+
+// removeStaleRunDirs removes the run directories below baseDir
+// whose runs started more than staleRunAge before now.
+func removeStaleRunDirs(t *testing.T, dbfs *fileSystem, baseDir string, now time.Time) {
+	t.Helper()
+	var stale []string
+	err := dbfs.ListDir(t.Context(), baseDir, nil, func(info *fs.FileInfo) error {
+		if isStaleRunDir(info.Name, now) && info.IsDir {
+			stale = append(stale, path.Join(baseDir, info.Name))
+		}
+		return nil
+	})
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	require.NoError(t, err, "listing the run directories in %s", baseDir)
+	for _, dir := range stale {
+		t.Logf("removing the stale run directory %s", dir)
+		require.NoError(t, dbfs.RemoveAll(t.Context(), dir), "removing the stale run directory %s", dir)
+	}
+}
+
+// isStaleRunDir reports if name is the name of a run directory
+// whose run started more than staleRunAge before now.
+func isStaleRunDir(name string, now time.Time) bool {
+	rest, ok := strings.CutPrefix(name, runDirPrefix)
+	if !ok || len(rest) < len(runDirTimeFormat) {
+		return false
+	}
+	started, err := time.Parse(runDirTimeFormat, rest[:len(runDirTimeFormat)])
+	return err == nil && now.Sub(started) > staleRunAge
+}
+
+// TestIsStaleRunDir verifies which directories of earlier runs
+// TestConformanceOnline removes.
+func TestIsStaleRunDir(t *testing.T) {
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	for name, want := range map[string]bool{
+		"run-20261212T115959Z-abc": true,
+		"run-20261212T120001Z-abc": false, // younger than staleRunAge
+		"run-20261213T120000Z-abc": false,
+		"run-2026-abc":             false,
+		"run-":                     false,
+		"other-20261201T000000Z":   false,
+		"20261201T000000Z":         false,
+	} {
+		assert.Equal(t, want, isStaleRunDir(name, now), "%q", name)
+	}
+}
+
+// TestRemoveStaleRunDirs checks offline which entries of DROPBOX_TEST_DIR
+// the online tests remove: only the folders of runs older than
+// staleRunAge, not a file with such a name, a younger run or other
+// entries, and that a missing DROPBOX_TEST_DIR is no error.
+//
+// Value: protects=the cleanup of the online tests removes only stale run folders; fails_when=the IsDir filter or the os.ErrNotExist return of removeStaleRunDirs is dropped; why_new=TestIsStaleRunDir only covers name parsing; seam=none; no_claim=the real API (offline fake client)
+func TestRemoveStaleRunDirs(t *testing.T) {
+	ctx := t.Context()
+	dbfs, client := newTestFS(t, nil)
+	const base = "/go-fs-test"
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	removeStaleRunDirs(t, dbfs, base, now) // a missing DROPBOX_TEST_DIR is no error
+
+	keep := []string{
+		base + "/run-20261213T110000Z-young/a.txt", // younger than staleRunAge
+		base + "/other/a.txt",                      // not a run directory
+		base + "/run-20261201T000000Z-file",        // a file, not a directory
+	}
+	for _, p := range append(keep, base+"/run-20261201T000000Z-old/a.txt") {
+		require.NoError(t, dbfs.WriteAll(ctx, p, []byte("x"), 0), "WriteAll(%q)", p)
+	}
+
+	removeStaleRunDirs(t, dbfs, base, now)
+	assert.NotContains(t, client.entries, key(base+"/run-20261201T000000Z-old"), "the stale run directory must be removed")
+	assert.NotContains(t, client.entries, key(base+"/run-20261201T000000Z-old/a.txt"), "with its content")
+	for _, p := range keep {
+		assert.Contains(t, client.entries, key(p), "%s must be kept", p)
+	}
 }
 
 // newTestAPIServer starts a server for the users/get_current_account
@@ -318,6 +500,52 @@ func TestMove_CaseOnly(t *testing.T) {
 	assert.Equal(t, "/name.txt", client.entries["/name.txt"].display)
 }
 
+// TestOtherNormalization is the regression test for CopyFile and Move to
+// a destination that names the source in another Unicode normalization,
+// which Dropbox maps to the same path and refuses as a conflict. The
+// replacing logic of relocate deleted the source as the file in the way.
+func TestOtherNormalization(t *testing.T) {
+	ctx := t.Context()
+	dbfs, client := newTestFS(t, nil)
+	const nfc, nfd = "/\u00e9.txt", "/e\u0301.txt"
+	require.NoError(t, dbfs.WriteAll(ctx, nfc, []byte("content"), 0))
+
+	require.NoError(t, dbfs.CopyFile(ctx, nfc, nfd), "a copy onto itself is a no-op")
+	require.Len(t, client.entries, 1)
+	e := client.entries[key(nfc)]
+	assert.Equal(t, nfc, e.display)
+	assert.Equal(t, "content", string(e.data))
+	assert.Zero(t, client.callCount("DeleteV2"), "nothing must be deleted")
+
+	require.NoError(t, dbfs.Move(ctx, nfc, nfd), "a rename to another normalization")
+	require.Len(t, client.entries, 1, "no temporary file is left behind")
+	e = client.entries[key(nfc)]
+	assert.Equal(t, nfd, e.display)
+	assert.Equal(t, "content", string(e.data))
+	assert.Zero(t, client.callCount("DeleteV2"), "nothing must be deleted")
+}
+
+// TestOtherNormalization_Folder checks that Move renames a folder to
+// another Unicode normalization of its name like a file: relocate must
+// compare the folder ids too, or the folder itself is "in the way".
+//
+// Value: protects=Move renames a folder to another normalization of its name; fails_when=metadataID drops its FolderMetadata branch; why_new=TestOtherNormalization only moves a file; seam=none; no_claim=real Dropbox folder ids (offline fake client)
+func TestOtherNormalization_Folder(t *testing.T) {
+	ctx := t.Context()
+	dbfs, client := newTestFS(t, nil)
+	const dirNFC, dirNFD = "/caf\u00e9", "/cafe\u0301"
+	require.NoError(t, dbfs.WriteAll(ctx, dirNFC+"/a.txt", []byte("a"), 0))
+
+	require.NoError(t, dbfs.Move(ctx, dirNFC, dirNFD), "a folder rename to another normalization")
+	require.Len(t, client.entries, 2, "no temporary folder is left behind")
+	dir := client.entries[key(dirNFC)]
+	require.NotNil(t, dir, "the folder must not be deleted")
+	assert.True(t, dir.isDir)
+	assert.Equal(t, dirNFD, dir.display)
+	assert.Equal(t, "a", string(client.entries[key(dirNFC+"/a.txt")].data), "the content moves with the folder")
+	assert.Zero(t, client.callCount("DeleteV2"), "nothing must be deleted")
+}
+
 // TestRemove_StaleCache is the regression test for Remove trusting
 // a cached FileInfo of a file, while DeleteV2 deletes folders recursively.
 func TestRemove_StaleCache(t *testing.T) {
@@ -453,9 +681,26 @@ func TestRemoveRoot(t *testing.T) {
 // system rejects with ValidateName before it writes anything.
 func TestValidateName(t *testing.T) {
 	f := &fileSystem{}
-	for _, name := range []string{"a.txt", "Größe: what?.txt"} {
+	for _, name := range []string{"a.txt", "Größe: what?.txt", " leading", "trailing.", "in between.txt"} {
 		assert.NoError(t, f.ValidateName(name), "%q", name)
 	}
 	assert.ErrorIs(t, f.ValidateName("\xff.txt"), os.ErrInvalid)
 	assert.ErrorIs(t, f.ValidateName("a\x00b"), os.ErrInvalid)
+	// The Dropbox API refuses these names with path/malformed_path
+	assert.ErrorIs(t, f.ValidateName(`back\slash.txt`), os.ErrInvalid)
+	assert.ErrorIs(t, f.ValidateName("trailing "), os.ErrInvalid)
+	assert.ErrorIs(t, f.ValidateName(" "), os.ErrInvalid)
+	// The Dropbox API refuses these names with path/disallowed_name,
+	// see TestValidateNameOnline
+	for _, name := range []string{
+		"desktop.ini", "Thumbs.db", ".DS_Store", "Icon\r", ".dropbox", ".dropbox.attr",
+		"~$document.docx", ".~lock.document.odt#", "~document.tmp", "~document.TMP",
+	} {
+		assert.ErrorIs(t, f.ValidateName(name), os.ErrInvalid, "%q", name)
+	}
+	for _, name := range []string{
+		".dropbox.cache", "icon", "a~$b.txt", "a.~b", "~document.txt", "document.tmp",
+	} {
+		assert.NoError(t, f.ValidateName(name), "%q", name)
+	}
 }

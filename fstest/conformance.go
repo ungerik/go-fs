@@ -185,6 +185,10 @@ type Config struct {
 	// For writable file systems it must be empty and either exist
 	// or have an existing parent directory; the suite creates the
 	// Seed and its own files below it and removes them again at the end.
+	// The work directory of an earlier run that ended before its Cleanup
+	// sub-test is removed first, any other entry that is not part of the
+	// Seed, also one in a directory of the Seed, fails WriteSeed before
+	// anything is written or removed.
 	//
 	// For read-only file systems TestDir must already contain
 	// exactly the Seed tree.
@@ -268,6 +272,9 @@ func RunConformance(t *testing.T, fileSystem fs.FileSystem, cfg Config) {
 		names: map[*testing.T]string{},
 		work:  cfg.Seed.unusedName("fstest-work"),
 	}
+	if deadline, ok := t.Deadline(); ok {
+		c.reserve = deadlineReserve(time.Until(deadline))
+	}
 	c.readable, c.writable = fileSystem.ReadableWritable()
 	c.writeFS, _ = fileSystem.(fs.WriteFileSystem)
 	if c.writable {
@@ -350,12 +357,50 @@ type conformance struct {
 	// where the write checks create their files
 	work        string
 	workCreated bool
+	// testDirChecked is set when WriteSeed checked that TestDir holds
+	// only entries of the suite, only then the Cleanup sub-test removes
+	// the entries of TestDir, otherwise only the work directory
+	testDirChecked bool
 
 	namesMtx sync.Mutex
 	names    map[*testing.T]string // sub-test names relative to t
+
+	// longest is the duration of the longest top level sub-test so far
+	longest time.Duration
+	// reserve is the time that the deadline of the test binary must leave
+	// after the longest top level sub-test so far, see deadlineReserve
+	reserve time.Duration
+	// outOfTime is set when the first top level sub-test was skipped
+	// because the deadline of the test binary was too close
+	outOfTime bool
 }
 
+// deadlineReserve returns the time that the deadline of the test binary
+// (go test -timeout) must leave for the Cleanup and Close sub-tests
+// after the longest top level sub-test so far, see conformance.run,
+// from the time that the deadline left when the suite started:
+// a tenth of it, at most a minute, so a suite that takes milliseconds
+// also passes with a short -timeout.
+var deadlineReserve = func(timeLeft time.Duration) time.Duration {
+	return min(time.Minute, timeLeft/10)
+}
+
+// alwaysRun are the top level sub-tests that run even when the deadline
+// of the test binary is near, so the suite removes its files.
+var alwaysRun = map[string]bool{"Cleanup": true, "Close": true}
+
 // run runs test as sub-test name of t unless Config.Skip skips it.
+//
+// A top level sub-test is skipped too if the deadline of the test binary
+// (go test -timeout) leaves less time than the longest top level sub-test
+// so far took plus deadlineReserve, because a test binary that runs out of
+// time panics without running the Cleanup sub-test, which removes the
+// files of the suite. The suite then fails with an error that asks for
+// a longer -timeout. This is an estimate: a sub-test that takes longer
+// than the longest one before it plus the reserve still runs out of time.
+// Cleanup and Close always run, but if WriteSeed was skipped Cleanup
+// removes only the work directory of the suite, because only WriteSeed
+// checks that TestDir holds only the entries of the suite.
 func (c *conformance) run(t *testing.T, name string, test func(*testing.T)) bool {
 	t.Helper()
 	fullName := name
@@ -364,15 +409,35 @@ func (c *conformance) run(t *testing.T, name string, test func(*testing.T)) bool
 		fullName = parent + "/" + name
 	}
 	c.namesMtx.Unlock()
-	return t.Run(name, func(t *testing.T) {
+	topLevel := t == c.t
+	if topLevel && !alwaysRun[name] && !c.outOfTime && c.deadlineNear() {
+		c.outOfTime = true
+		t.Errorf("the deadline of the test binary leaves too little time for the sub-test %s and the following ones, they are skipped; run go test with a longer -timeout, like -timeout 30m", name)
+	}
+	start := time.Now()
+	passed := t.Run(name, func(t *testing.T) {
 		c.namesMtx.Lock()
 		c.names[t] = fullName
 		c.namesMtx.Unlock()
 		if c.cfg.Skip != nil && c.cfg.Skip(fullName) {
 			t.Skipf("skipped by Config.Skip(%q)", fullName)
 		}
+		if topLevel && !alwaysRun[name] && c.outOfTime {
+			t.Skip("skipped because the deadline of the test binary is near, see -timeout")
+		}
 		test(t)
 	})
+	if topLevel {
+		c.longest = max(c.longest, time.Since(start))
+	}
+	return passed
+}
+
+// deadlineNear reports if the deadline of the test binary leaves less time
+// than the longest top level sub-test so far took plus c.reserve.
+func (c *conformance) deadlineNear() bool {
+	deadline, ok := c.t.Deadline()
+	return ok && time.Until(deadline) < c.longest+c.reserve
 }
 
 // isLocalFS reports if the file system under test is fs.Local,
@@ -682,12 +747,66 @@ func (c *conformance) writeSeed(t *testing.T) {
 		mustErrorIs(t, err, os.ErrNotExist, "Stat(Config.TestDir %q)", root)
 		mustNoError(t, c.writeFS.MakeDir(root, 0), "creating Config.TestDir %q", root)
 	}
+	if err == nil && c.readable && !c.cfg.NoDirectories {
+		c.removeLeftovers(t)
+	}
+	c.testDirChecked = true
 	for _, dir := range c.cfg.Seed.dirs() {
 		c.makeDir(t, c.path(dir))
 	}
 	for _, name := range c.cfg.Seed.files() {
 		c.writeFile(t, c.path(name), c.cfg.Seed[name])
 	}
+}
+
+// removeLeftovers removes the work directory that an earlier run left in
+// the existing TestDir root when it ended before its Cleanup sub-test, for
+// example when the test binary ran out of time, so every run starts the
+// same. Seed entries are overwritten by WriteSeed. Any other entry, also
+// one in a directory of the seed, fails the test before the suite writes
+// or removes anything, because TestDir must not hold files that aren't
+// the suite's.
+func (c *conformance) removeLeftovers(t *testing.T) {
+	t.Helper()
+	work, others := c.foreignEntries(t, "")
+	sort.Strings(others)
+	mustTrue(t, len(others) == 0, "Config.TestDir %q must be empty, it holds the entries %q that are not the suite's", c.path(""), others)
+	if work {
+		t.Logf("removing the work directory %q of an earlier run that ended before its Cleanup sub-test", c.work)
+		mustNoError(t, c.file(c.work).RemoveRecursive(c.ctx), "removing the work directory %q of an earlier run", c.work)
+	}
+}
+
+// foreignEntries returns the seed relative paths of the entries below the
+// existing seed directory dir ("" for TestDir) that are not part of the
+// seed, and if TestDir holds the work directory of the suite.
+func (c *conformance) foreignEntries(t *testing.T, dir string) (work bool, others []string) {
+	t.Helper()
+	files, subDirs := c.cfg.Seed.entriesOf(dir)
+	var existingSubDirs []string
+	err := c.fs.ListDir(c.ctx, c.path(dir), nil, func(info *fs.FileInfo) error {
+		rel := info.Name
+		if dir != "" {
+			rel = dir + "/" + info.Name
+		}
+		switch {
+		case dir == "" && info.Name == c.work:
+			work = true
+		case info.IsDir && slices.Contains(subDirs, info.Name):
+			existingSubDirs = append(existingSubDirs, rel)
+		case !info.IsDir && slices.Contains(files, info.Name):
+			// Overwritten by WriteSeed
+		default:
+			others = append(others, rel)
+		}
+		return nil
+	})
+	mustNoError(t, err, "ListDir(%q) of Config.TestDir", c.path(dir))
+	for _, sub := range existingSubDirs {
+		_, subOthers := c.foreignEntries(t, sub)
+		others = append(others, subOthers...)
+	}
+	return work, others
 }
 
 func (c *conformance) checkStatInfo(t *testing.T, rel string, info *fs.FileInfo) {
@@ -1232,6 +1351,15 @@ func (c *conformance) testReadOnly(t *testing.T) {
 
 // cleanup removes everything the suite created below TestDir.
 func (c *conformance) cleanup(t *testing.T) {
+	if !c.testDirChecked {
+		// WriteSeed was skipped, for example because the deadline of the
+		// test binary was near or by Config.Skip, so TestDir may hold
+		// entries of others: only the work directory of the suite is removed
+		if c.workCreated {
+			mustNoError(t, c.file(c.work).RemoveRecursive(c.ctx), "removing the work directory %q", c.work)
+		}
+		t.Skip("WriteSeed didn't check that Config.TestDir holds only the entries of the suite, only its work directory is removed")
+	}
 	err := c.file("").RemoveDirContentsRecursive(c.ctx)
 	mustNoError(t, err, "removing the suite files below TestDir")
 	if !c.cfg.NoDirectories {

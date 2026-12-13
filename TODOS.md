@@ -8,22 +8,6 @@ reference docs in `docs/`.
 
 ## Release checks after v1.0.0
 
-### Verify dropboxfs with a real token
-
-**What:** Run the dropboxfs tests with `DROPBOX_ACCESS_TOKEN` set.
-
-**Why:** The offline fake client covers the code paths, not the real API.
-
-**Context:** The token-gated tests skip without the variable. Also check
-whether the API refuses names like `desktop.ini`, `thumbs.db`, `.ds_store`,
-`icon\r`, `.dropbox` and `.dropbox.attr` (`disallowed_name`); then the
-dropboxfs `ValidateName` has to reject them, so a copy of a Windows or macOS
-folder fails before it writes anything.
-
-**Effort:** S
-**Priority:** P0
-**Depends on:** A Dropbox access token
-
 ### Run the /cso security audit
 
 **What:** Run the /cso skill on the release candidate.

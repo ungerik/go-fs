@@ -21,7 +21,8 @@ Public, dependency-light Go library. Repo-specific rules that override the globa
 - **Tests:** unit tests must run offline. Tests needing Docker (S3Mock, sshd, Samba, Azurite, git) must
   skip when Docker is unavailable; tests needing credentials or public internet servers
   must be gated behind an environment variable (`GOFS_ONLINE_TESTS=1`,
-  `DROPBOX_ACCESS_TOKEN`).
+  `DROPBOX_ACCESS_TOKEN`). Run the dropboxfs tests with a token using `go test -timeout 30m`:
+  the live conformance suite takes longer than the 10 minute default.
 - Prefer `t.Context()` over `context.Background()` in test bodies.
 - **Go version policy:** the `go` directive of every module (and `go.work`) is one
   minor version behind the currently released Go (Go 1.27 released → modules on
