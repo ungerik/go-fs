@@ -22,8 +22,10 @@ API; it has not yet been verified against a live drive.
   to pre-authenticated download, upload-session, or copy-monitor URLs, and
   those URLs are redacted from errors. Moves and copies run server-side, files
   larger than 4 MiB use upload sessions, throttled requests are retried after
-  their `Retry-After` delay or exponential backoff, and `ValidateName` rejects
-  names OneDrive and SharePoint do not allow. A move or copy never deletes its
+  their `Retry-After` delay or exponential backoff, reads are retried after
+  a connection reset, paths with a backslash (which OneDrive takes for a
+  separator) are rejected, and `ValidateName` rejects names OneDrive and
+  SharePoint do not allow. A move or copy never deletes its
   source: existing destination files are replaced only at their checked ETag,
   and a destination the server treats as an alias of the source is renamed (or
   treated as a no-op for copy) rather than deleted.

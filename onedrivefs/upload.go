@@ -40,8 +40,8 @@ func (f *fileSystem) WriteAll(ctx context.Context, filePath string, data []byte,
 	if err := f.check(ctx); err != nil {
 		return err
 	}
-	if filePath == "" {
-		return fs.ErrEmptyPath
+	if err := checkPath(filePath); err != nil {
+		return err
 	}
 	p := cleanPath(filePath)
 	if p == "/" {
@@ -61,8 +61,8 @@ func (f *fileSystem) OpenWriter(filePath string, perm fs.Permissions) (io.WriteC
 	if err := f.checkClosed(); err != nil {
 		return nil, err
 	}
-	if filePath == "" {
-		return nil, fs.ErrEmptyPath
+	if err := checkPath(filePath); err != nil {
+		return nil, err
 	}
 	p := cleanPath(filePath)
 	if p == "/" {
@@ -137,10 +137,12 @@ func (f *fileSystem) uploadSession(ctx context.Context, p string, size int64, r 
 // wrapUploadErr converts the error of an upload to the clean path p:
 // a folder at p is an fs.ErrIsDirectory and a file in place of a parent
 // folder an fs.ErrIsNotDirectory, other errors are converted by wrapErr.
-// The Graph API tells neither apart from other bad requests or conflicts,
+// The Graph API tells neither apart from other bad requests or conflicts
+// (OneDrive answers an upload onto a folder with 501 notSupported),
 // so the items are requested to tell.
 func (f *fileSystem) wrapUploadErr(ctx context.Context, p string, err error) error {
-	if s := statusOf(err); s == http.StatusBadRequest || s == http.StatusNotFound || s == http.StatusConflict {
+	switch statusOf(err) {
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusNotImplemented:
 		if item, statErr := f.item(ctx, p); statErr == nil && item.isDir() {
 			return fs.NewErrIsDirectory(f.file(p))
 		}

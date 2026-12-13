@@ -17,7 +17,8 @@ import (
 
 const (
 	// maxRetries is the number of times a request is repeated
-	// after a 429 Too Many Requests or 503 Service Unavailable.
+	// after a 429 Too Many Requests or 503 Service Unavailable,
+	// and a GET request after a transport error.
 	maxRetries = 4
 
 	// maxRetryDelay limits the wait before a repeated request,
@@ -144,6 +145,8 @@ func (f *fileSystem) isGraphURL(rawURL string) bool {
 // access token. Requests answered with 429 Too Many Requests or
 // 503 Service Unavailable are repeated after the delay of their
 // Retry-After header or an exponential backoff, up to maxRetries times.
+// So are GET requests that fail with a transport error, like a connection
+// reset by the server, because a GET changes nothing on the server.
 // Other error responses are an *APIError.
 func (f *fileSystem) do(ctx context.Context, method, rawURL string, header http.Header, body []byte) (*http.Response, error) {
 	auth := f.isGraphURL(rawURL)
@@ -176,24 +179,27 @@ func (f *fileSystem) do(ctx context.Context, method, rawURL string, header http.
 			token.SetAuthHeader(req)
 		}
 		resp, err := f.client.Do(req)
-		if err != nil {
+		delay := f.retryDelay << attempt
+		switch {
+		case err != nil:
 			if urlErr, ok := errors.AsType[*url.Error](err); ok {
 				urlErr.URL = errURL
 			}
-			return nil, err
-		}
-		if resp.StatusCode < 400 {
+			if method != http.MethodGet || ctx.Err() != nil || attempt == maxRetries {
+				return nil, err
+			}
+		case resp.StatusCode < 400:
 			return resp, nil
-		}
-		apiErr := readAPIError(resp, method, errURL)
-		apiErr.preAuthenticated = !auth
-		retry := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable
-		if !retry || attempt == maxRetries {
-			return nil, apiErr
-		}
-		delay := f.retryDelay << attempt
-		if seconds, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && seconds >= 0 {
-			delay = time.Duration(min(seconds, int(maxRetryDelay/time.Second))) * time.Second
+		default:
+			apiErr := readAPIError(resp, method, errURL)
+			apiErr.preAuthenticated = !auth
+			retry := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable
+			if !retry || attempt == maxRetries {
+				return nil, apiErr
+			}
+			if seconds, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && seconds >= 0 {
+				delay = time.Duration(min(seconds, int(maxRetryDelay/time.Second))) * time.Second
+			}
 		}
 		timer := time.NewTimer(min(delay, maxRetryDelay))
 		select {

@@ -97,6 +97,24 @@ func TestRetry(t *testing.T) {
 	}
 }
 
+// TestRetryTransportError checks that a GET is repeated after a connection
+// reset, which the OneDrive download servers do now and then, and that a
+// request that changes the drive is not repeated.
+func TestRetryTransportError(t *testing.T) {
+	f, g := newTestFS(t)
+	g.put("/file.txt", []byte("content"))
+
+	g.setFailNext("Download", fakeFailure{status: statusReset}, fakeFailure{status: statusReset})
+	data, err := fs.File(f.Prefix() + "/file.txt").ReadAll(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "content", string(data))
+
+	g.setFailNext("CreateFolder", fakeFailure{status: statusReset})
+	err = f.MakeDir("/dir", 0)
+	require.Error(t, err)
+	assert.Equal(t, 1, g.callCount("CreateFolder"), "a POST must not be repeated")
+}
+
 // TestTokenSourceError checks that a failing token source fails the
 // request before it is sent, with an error that wraps the cause.
 func TestTokenSourceError(t *testing.T) {

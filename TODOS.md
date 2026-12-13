@@ -867,36 +867,35 @@ Application certificate
 
 ## New backends
 
-### Verify onedrivefs against a real drive
+### Verify onedrivefs against OneDrive for Business and SharePoint
 
 **What:** Run the `onedrivefs` live tests with `ONEDRIVE_ACCESS_TOKEN` set
-against OneDrive Personal, OneDrive for Business, and a SharePoint document
-library.
+against OneDrive for Business and a SharePoint document library
+(`ONEDRIVE_DRIVE=sites/<site ID>/drive`).
 
-**Why:** The backend was written against the Graph API documentation and an
-offline fake (`onedrivefs/fakegraph_test.go`); it has not been verified against
-the live Graph API yet.
+**Why:** `TestConformanceOnline` passed against OneDrive Personal on
+2026-12-13, after four fixes for behavior the offline fake
+(`onedrivefs/fakegraph_test.go`) had modeled wrong: OneDrive takes a backslash
+for a path separator, answers an upload onto a folder with 501 `notSupported`,
+answers a `PATCH` of a missing path with 400 `invalidRequest` instead of 404,
+and resets download connections now and then. Business drives and SharePoint
+libraries run on SharePoint, not on the consumer OneDrive service, and may
+answer differently.
 
-**Context:** Check the behaviors the fake assumes: whether `PUT /content` and
-`createUploadSession` create missing parent folders, and the HTTP status codes
-returned when uploading onto a folder or below a file (the fake returns 409
-and 400; `wrapUploadErr` inspects the items to distinguish them); the responses
-to `GET /content` on a folder (404 in the fake) and `GET /children` on a file;
-whether `PATCH` moves and `POST /copy` without `@microsoft.graph.conflictBehavior`
-fail on an existing name (409, or a failed copy monitor with `nameAlreadyExists`)
-instead of auto-renaming—including on OneDrive Personal, where Graph ignores
-that parameter for copies; whether a case-only rename triggers a conflict;
-whether copy monitor URLs require no token and how they report completion (200
-`completed` vs 303); whether a folder's ETag changes when a child is added
-(which would make `Remove` on an empty folder race-free); escaping of names
-with `#`, `%`, `+`, `'`, and non-ASCII characters in path-based addressing;
-whether Unicode normalization variants address the same item (the
-`OtherNormalization` alias in the conformance suite); and the exact names
-`ValidateName` rejects, such as `nul.txt` and names ending with a dot.
+**Context:** Compare the answers with OneDrive Personal: the status codes of an
+upload onto a folder or below a file, and of a `PATCH` of a missing path;
+whether `PATCH` moves and `POST /copy` fail on an existing name instead of
+auto-renaming; whether a case-only rename triggers a conflict; how copy
+monitors report completion (200 `completed` vs 303); whether a folder's ETag
+changes when a child is added (which would make `Remove` on an empty folder
+race-free); and the names SharePoint rejects that `ValidateName` must reject
+too, such as `.lock`, `desktop.ini`, `_vti_` and `forms` in a library root.
+A Graph Explorer token from a work account works for a quick run: consent to
+`Files.ReadWrite.All` (and `Sites.ReadWrite.All` for a SharePoint site).
 
 **Effort:** S
 **Priority:** P1
-**Depends on:** A Microsoft 365 test tenant or a OneDrive account
+**Depends on:** A Microsoft 365 test tenant
 
 ### Metadata cache and change feed for onedrivefs
 
@@ -1146,8 +1145,9 @@ service, or with Files On-Demand placeholders.
 
 Done: `onedrivefs` implements `WriteAll`, `Touch`, `RemoveAll`, `CopyFile`,
 `Move` and `ValidateName` natively and passes the conformance suite against
-an offline fake of the Graph API; the verification against a real drive and
-the metadata cache are open items above.
+an offline fake of the Graph API and against OneDrive Personal; the
+verification against OneDrive for Business and SharePoint and the metadata
+cache are open items above.
 
 **Effort:** L
 **Priority:** P2

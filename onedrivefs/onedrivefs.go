@@ -309,6 +309,20 @@ func (f *fileSystem) file(filePath string) fs.File {
 	return fs.File(f.JoinCleanURI(filePath))
 }
 
+// checkPath returns fs.ErrEmptyPath for an empty path and an error
+// wrapping os.ErrInvalid for a path with a backslash.
+//
+// OneDrive takes a backslash for a separator, so `sub\file` would address
+// sub/file, and a name like `..\x` a file outside of the directory it is
+// meant to be in. OneDrive names can't contain backslashes, so no existing
+// item is out of reach.
+func checkPath(filePath string) error {
+	if filePath == "" {
+		return fs.ErrEmptyPath
+	}
+	return fsimpl.CheckNoBackslash("onedrivefs", filePath, "which OneDrive takes for a separator")
+}
+
 // cleanPath returns filePath cleaned and starting with a slash,
 // "/" for the root.
 func cleanPath(filePath string) string {
@@ -392,6 +406,24 @@ func (f *fileSystem) item(ctx context.Context, p string) (*driveItem, error) {
 	return &item, nil
 }
 
+// patchItem updates the item at the clean path p with body. A missing item
+// is an fs.ErrDoesNotExist: OneDrive answers a PATCH of a missing path with
+// 400 invalidRequest ("Either 'folder' or 'file' must be provided") because
+// a PATCH by path would create the item, so the item is requested to tell
+// that from other bad requests.
+func (f *fileSystem) patchItem(ctx context.Context, p string, body map[string]any) error {
+	_, err := f.doJSON(ctx, http.MethodPatch, f.itemURL(p, ""), nil, body, nil)
+	switch statusOf(err) {
+	case http.StatusNotFound:
+		return f.wrapErr(p, err)
+	case http.StatusBadRequest:
+		if _, statErr := f.item(ctx, p); errors.Is(statErr, os.ErrNotExist) {
+			return statErr
+		}
+	}
+	return err
+}
+
 // ancestorErr finds the nearest existing folder above the clean path p
 // and returns an fs.ErrIsNotDirectory if a file is in its place, or
 // with mustExist an fs.ErrDoesNotExist if the parent folder of p is
@@ -428,8 +460,8 @@ func (f *fileSystem) Stat(filePath string) (*fs.FileInfo, error) {
 	if err := f.checkClosed(); err != nil {
 		return nil, err
 	}
-	if filePath == "" {
-		return nil, fs.ErrEmptyPath
+	if err := checkPath(filePath); err != nil {
+		return nil, err
 	}
 	p := cleanPath(filePath)
 	if p == "/" {
@@ -449,8 +481,8 @@ func (f *fileSystem) ListDir(ctx context.Context, dirPath string, patterns []str
 	if err := f.check(ctx); err != nil {
 		return err
 	}
-	if dirPath == "" {
-		return fs.ErrEmptyPath
+	if err := checkPath(dirPath); err != nil {
+		return err
 	}
 	p := cleanPath(dirPath)
 	if p != "/" {
@@ -508,8 +540,8 @@ func (f *fileSystem) OpenReader(filePath string) (io.ReadCloser, error) {
 	if err := f.checkClosed(); err != nil {
 		return nil, err
 	}
-	if filePath == "" {
-		return nil, fs.ErrEmptyPath
+	if err := checkPath(filePath); err != nil {
+		return nil, err
 	}
 	p := cleanPath(filePath)
 	if p == "/" {
@@ -555,8 +587,8 @@ func (f *fileSystem) MakeDir(dirPath string, perm fs.Permissions) error {
 	if err := f.checkClosed(); err != nil {
 		return err
 	}
-	if dirPath == "" {
-		return fs.ErrEmptyPath
+	if err := checkPath(dirPath); err != nil {
+		return err
 	}
 	p := cleanPath(dirPath)
 	if p == "/" {
@@ -592,16 +624,16 @@ func (f *fileSystem) Touch(filePath string, perm fs.Permissions) error {
 	if err := f.checkClosed(); err != nil {
 		return err
 	}
-	if filePath == "" {
-		return fs.ErrEmptyPath
+	if err := checkPath(filePath); err != nil {
+		return err
 	}
 	p := cleanPath(filePath)
 	ctx := context.Background()
 	body := map[string]any{
 		"fileSystemInfo": map[string]any{"lastModifiedDateTime": time.Now().UTC().Format(time.RFC3339)},
 	}
-	_, err := f.doJSON(ctx, http.MethodPatch, f.itemURL(p, ""), nil, body, nil)
-	if statusOf(err) != http.StatusNotFound {
+	err := f.patchItem(ctx, p, body)
+	if !errors.Is(err, os.ErrNotExist) {
 		return f.wrapErr(p, err)
 	}
 	resp, err := f.do(ctx, http.MethodPut, f.itemURL(p, "/content")+"?@microsoft.graph.conflictBehavior=fail", octetStream, nil)
@@ -629,8 +661,8 @@ func (f *fileSystem) Remove(filePath string) error {
 	if err := f.checkClosed(); err != nil {
 		return err
 	}
-	if filePath == "" {
-		return fs.ErrEmptyPath
+	if err := checkPath(filePath); err != nil {
+		return err
 	}
 	p := cleanPath(filePath)
 	if p == "/" {
@@ -672,8 +704,8 @@ func (f *fileSystem) RemoveAll(ctx context.Context, filePath string) error {
 	if err := f.check(ctx); err != nil {
 		return err
 	}
-	if filePath == "" {
-		return fs.ErrEmptyPath
+	if err := checkPath(filePath); err != nil {
+		return err
 	}
 	p := cleanPath(filePath)
 	if p == "/" {
@@ -697,8 +729,11 @@ func (f *fileSystem) CopyFile(ctx context.Context, srcFile string, destFile stri
 	if err := f.check(ctx); err != nil {
 		return err
 	}
-	if srcFile == "" || destFile == "" {
-		return fs.ErrEmptyPath
+	if err := checkPath(srcFile); err != nil {
+		return err
+	}
+	if err := checkPath(destFile); err != nil {
+		return err
 	}
 	src, dest := cleanPath(srcFile), cleanPath(destFile)
 	if strings.EqualFold(src, dest) {
@@ -727,8 +762,11 @@ func (f *fileSystem) Move(ctx context.Context, filePath string, destPath string)
 	if err := f.check(ctx); err != nil {
 		return err
 	}
-	if filePath == "" || destPath == "" {
-		return fs.ErrEmptyPath
+	if err := checkPath(filePath); err != nil {
+		return err
+	}
+	if err := checkPath(destPath); err != nil {
+		return err
 	}
 	src, dest := cleanPath(filePath), cleanPath(destPath)
 	switch {
@@ -830,8 +868,7 @@ func (f *fileSystem) relocate(ctx context.Context, move bool, src, dest string) 
 // name in body, or copies it with body and waits for the copy to complete.
 func (f *fileSystem) relocateOnce(ctx context.Context, move bool, src string, body map[string]any) error {
 	if move {
-		_, err := f.doJSON(ctx, http.MethodPatch, f.itemURL(src, ""), nil, body, nil)
-		return err
+		return f.patchItem(ctx, src, body)
 	}
 	header, err := f.doJSON(ctx, http.MethodPost, f.itemURL(src, "/copy"), nil, body, nil)
 	if err != nil {
@@ -904,8 +941,7 @@ func (f *fileSystem) moveCase(ctx context.Context, src, dest string) error {
 		return nil // Only the case of a parent folder differs
 	}
 	rename := func(ctx context.Context, from, to string) error {
-		_, err := f.doJSON(ctx, http.MethodPatch, f.itemURL(from, ""), nil, map[string]any{"name": path.Base(to)}, nil)
-		return err
+		return f.patchItem(ctx, from, map[string]any{"name": path.Base(to)})
 	}
 	err := rename(ctx, src, dest)
 	if !isConflict(err) {

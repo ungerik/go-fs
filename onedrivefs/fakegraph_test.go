@@ -33,10 +33,12 @@ const (
 //   - the Graph API requires the access token, the pre-authenticated URLs
 //     of downloads, upload sessions and copy monitors reject it;
 //   - items are addressed by path (root:/path:/action), case-insensitively,
-//     and keep the case of their creation; a parent that is a file
-//     doesn't exist for the path;
+//     and keep the case of their creation; a backslash separates names
+//     like a slash; a parent that is a file doesn't exist for the path;
 //   - uploads create missing parent folders, an upload onto a folder
-//     is a conflict, a file in place of a parent a bad request;
+//     is a conflict, with conflictBehavior=replace a 501 notSupported,
+//     a file in place of a parent a bad request;
+//   - a PATCH of a missing path is a bad request, not a not found;
 //   - upload sessions need the size in every Content-Range, every
 //     fragment but the last must be a multiple of 320 KiB;
 //   - creating a folder and moving onto an existing name are conflicts,
@@ -93,6 +95,18 @@ type fakeMonitor struct {
 
 // fakeFailure is the response of a failing call, a zero
 // status lets the call proceed.
+// statusReset is the status of a fakeFailure that closes the connection
+// without a response, like the connection resets of the OneDrive servers.
+const statusReset = -1
+
+// resetConnection closes the connection of w without a response.
+func resetConnection(w http.ResponseWriter) {
+	conn, _, err := http.NewResponseController(w).Hijack()
+	if err == nil {
+		_ = conn.Close()
+	}
+}
+
 type fakeFailure struct {
 	status     int
 	code       string
@@ -196,6 +210,10 @@ func (g *fakeGraph) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Written without the lock, a reader that stops
 		// reading must not block the other requests
 		data, status := g.download(r, id)
+		if status == statusReset {
+			resetConnection(w)
+			return
+		}
 		if status != http.StatusOK {
 			writeError(w, status, "itemNotFound", "can't download")
 			return
@@ -250,7 +268,8 @@ func (g *fakeGraph) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalidRequest", err.Error())
 			return
 		}
-		itemPath, action = path.Clean("/"+unescaped), act
+		// OneDrive takes a backslash for a separator
+		itemPath, action = path.Clean("/"+strings.ReplaceAll(unescaped, `\`, "/")), act
 	}
 
 	op := r.Method + " " + action
@@ -328,6 +347,11 @@ func (g *fakeGraph) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	it := g.lookup(itemPath)
+	if it == nil && op == "Patch" {
+		// A PATCH by path would create the missing item
+		writeError(w, http.StatusBadRequest, "invalidRequest", "Either 'folder' or 'file' must be provided, but not both.")
+		return
+	}
 	if it == nil {
 		writeError(w, http.StatusNotFound, "itemNotFound", "The resource could not be found.")
 		return
@@ -382,6 +406,10 @@ func (g *fakeGraph) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeFailure(w http.ResponseWriter, fail fakeFailure) {
+	if fail.status == statusReset {
+		resetConnection(w)
+		return
+	}
 	if fail.retryAfter != "" {
 		w.Header().Set("Retry-After", fail.retryAfter)
 	}
@@ -414,9 +442,9 @@ func validName(name string) bool {
 }
 
 // checkUpload returns the error status and code of an upload to p:
-// a folder at p is a conflict, a file in place of a parent or an
-// invalid name a bad request. With replace an existing file is not
-// a conflict. The fake must be locked.
+// a folder at p is a conflict, with replace a 501 notSupported,
+// a file in place of a parent or an invalid name a bad request.
+// With replace an existing file is not a conflict. The fake must be locked.
 func (g *fakeGraph) checkUpload(p string, replace bool) (int, string) {
 	if p == "/" || !validName(path.Base(p)) {
 		return http.StatusBadRequest, "invalidRequest"
@@ -426,7 +454,10 @@ func (g *fakeGraph) checkUpload(p string, replace bool) (int, string) {
 			return http.StatusBadRequest, "invalidRequest"
 		}
 	}
-	if it := g.items[strings.ToLower(p)]; it != nil && (it.isDir || !replace) {
+	switch it := g.items[strings.ToLower(p)]; {
+	case it != nil && it.isDir && replace:
+		return http.StatusNotImplemented, "notSupported"
+	case it != nil && (it.isDir || !replace):
 		return http.StatusConflict, "nameAlreadyExists"
 	}
 	return 0, ""

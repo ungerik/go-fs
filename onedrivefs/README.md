@@ -153,6 +153,10 @@ endpoints reject requests that include one. Always pass a plain client in
   `forms` is reserved only in a SharePoint library's root folder and is not
   checked by `ValidateName`. Existing files can still be read regardless of
   name.
+- **Backslashes.** OneDrive takes a backslash for a path separator, so a
+  path containing `\` is rejected with an error wrapping `os.ErrInvalid`
+  instead of addressing another file. OneDrive names can't contain
+  backslashes, so no existing file is out of reach.
 - **Folders.** Uploads (`WriteAll`, `OpenWriter`) and `Touch` (when creating a
   missing file) create missing parent folders automatically; `MakeDir` does
   not and returns `fs.ErrDoesNotExist` if the parent is missing. A OneNote
@@ -191,9 +195,12 @@ endpoints reject requests that include one. Always pass a plain client in
 - **Touch.** Creates an empty file if missing (without truncating a file
   created concurrently), or updates `fileSystemInfo.lastModifiedDateTime` on
   an existing file or folder, which `FileInfo.Modified` reports.
-- **Throttling.** Requests answered with HTTP 429 or 503 are retried up to
+- **Retries.** Requests answered with HTTP 429 or 503 are retried up to
   four times after the `Retry-After` header delay or exponential backoff
   (starting at 1 second, capped at 1 minute), respecting context cancellation.
+  GET requests (reads, listings, downloads and copy monitors) are also retried
+  after a transport error such as a connection reset; requests that change
+  the drive are not, because they may have been carried out.
 - **Errors.** Missing paths wrap `os.ErrNotExist`, reading or writing a folder
   returns `fs.ErrIsDirectory`, listing a file or writing below one returns
   `fs.ErrIsNotDirectory`, `MakeDir` on an existing path wraps `os.ErrExist`,
@@ -245,6 +252,8 @@ token from the *Access token* tab. It is valid for about an hour.
 > The conformance suite creates, overwrites, and deletes files below
 > `ONEDRIVE_TEST_DIR` and removes everything inside that directory when done.
 > Point it only at a dedicated test directory in a drive without real data.
+> The suite expects the directory to be empty: after an interrupted run,
+> empty it before the next one, or the listing checks fail on the leftovers.
 
 ### 3. Run the tests
 
