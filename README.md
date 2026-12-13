@@ -145,10 +145,10 @@ across backends — before writing anything wherever possible:
   only to its upper layer.
 - **Protocol injection and credential leaks are blocked.** `ftpfs` rejects CR,
   LF, and NUL; `sftpfs` and `tarfs.Writer` reject NUL directly (and `webdavfs`,
-  LF, and NUL; `sftpfs` and `tarfs.Writer` reject NUL directly (and `webdavfs`,
   `dropboxfs`, and `onedrivefs` reject NUL in `ValidateName`); `ftpfs`,
   `sftpfs`, and `webdavfs` reject backslashes by default, `smbfs` and
-  `onedrivefs` always, and `dropboxfs` in `ValidateName`. `sftpfs`, `ftpfs`, and `smbfs`
+  `onedrivefs` always, and `dropboxfs` in `ValidateName`. `sftpfs`, `ftpfs`,
+  and `smbfs`
   reject unencoded `@` after the host (and `webdavfs` rejects it when it could
   terminate an embedded password), `webdavfs` blocks cross-host/downgrade
   redirects by default, and credentials/SAS tokens are redacted from errors
