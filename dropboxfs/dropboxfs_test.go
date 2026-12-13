@@ -227,6 +227,36 @@ func TestIsStaleRunDir(t *testing.T) {
 	}
 }
 
+// TestRemoveStaleRunDirs checks offline which entries of DROPBOX_TEST_DIR
+// the online tests remove: only the folders of runs older than
+// staleRunAge, not a file with such a name, a younger run or other
+// entries, and that a missing DROPBOX_TEST_DIR is no error.
+//
+// Value: protects=the cleanup of the online tests removes only stale run folders; fails_when=the IsDir filter or the os.ErrNotExist return of removeStaleRunDirs is dropped; why_new=TestIsStaleRunDir only covers name parsing; seam=none; no_claim=the real API (offline fake client)
+func TestRemoveStaleRunDirs(t *testing.T) {
+	ctx := t.Context()
+	dbfs, client := newTestFS(t, nil)
+	const base = "/go-fs-test"
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	removeStaleRunDirs(t, dbfs, base, now) // a missing DROPBOX_TEST_DIR is no error
+
+	keep := []string{
+		base + "/run-20261213T110000Z-young/a.txt", // younger than staleRunAge
+		base + "/other/a.txt",                      // not a run directory
+		base + "/run-20261201T000000Z-file",        // a file, not a directory
+	}
+	for _, p := range append(keep, base+"/run-20261201T000000Z-old/a.txt") {
+		require.NoError(t, dbfs.WriteAll(ctx, p, []byte("x"), 0), "WriteAll(%q)", p)
+	}
+
+	removeStaleRunDirs(t, dbfs, base, now)
+	assert.NotContains(t, client.entries, key(base+"/run-20261201T000000Z-old"), "the stale run directory must be removed")
+	assert.NotContains(t, client.entries, key(base+"/run-20261201T000000Z-old/a.txt"), "with its content")
+	for _, p := range keep {
+		assert.Contains(t, client.entries, key(p), "%s must be kept", p)
+	}
+}
+
 // newTestAPIServer starts a server for the users/get_current_account
 // endpoint that requires the Authorization header auth,
 // and returns the SDK configuration for it.
@@ -480,6 +510,27 @@ func TestOtherNormalization(t *testing.T) {
 	e = client.entries[key(nfc)]
 	assert.Equal(t, nfd, e.display)
 	assert.Equal(t, "content", string(e.data))
+	assert.Zero(t, client.callCount("DeleteV2"), "nothing must be deleted")
+}
+
+// TestOtherNormalization_Folder checks that Move renames a folder to
+// another Unicode normalization of its name like a file: relocate must
+// compare the folder ids too, or the folder itself is "in the way".
+//
+// Value: protects=Move renames a folder to another normalization of its name; fails_when=metadataID drops its FolderMetadata branch; why_new=TestOtherNormalization only moves a file; seam=none; no_claim=real Dropbox folder ids (offline fake client)
+func TestOtherNormalization_Folder(t *testing.T) {
+	ctx := t.Context()
+	dbfs, client := newTestFS(t, nil)
+	const dirNFC, dirNFD = "/caf\u00e9", "/cafe\u0301"
+	require.NoError(t, dbfs.WriteAll(ctx, dirNFC+"/a.txt", []byte("a"), 0))
+
+	require.NoError(t, dbfs.Move(ctx, dirNFC, dirNFD), "a folder rename to another normalization")
+	require.Len(t, client.entries, 2, "no temporary folder is left behind")
+	dir := client.entries[key(dirNFC)]
+	require.NotNil(t, dir, "the folder must not be deleted")
+	assert.True(t, dir.isDir)
+	assert.Equal(t, dirNFD, dir.display)
+	assert.Equal(t, "a", string(client.entries[key(dirNFC+"/a.txt")].data), "the content moves with the folder")
 	assert.Zero(t, client.callCount("DeleteV2"), "nothing must be deleted")
 }
 

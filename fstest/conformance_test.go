@@ -387,6 +387,35 @@ func TestRunConformance_DeadlineNear(t *testing.T) {
 	checkFalse(t, strings.Contains(string(output), "panic:"), "the suite must not panic:\n%s", output)
 }
 
+// TestRunConformance_DeadlineEstimate checks the estimate of the deadline
+// guard of conformance.run: run records the longest top level sub-test,
+// and the deadline is near when it leaves less than that plus
+// deadlineReserve, so a slow sub-test of a remote file system can't
+// run past the deadline and skip the Cleanup sub-test.
+//
+// Value: protects=a slow sub-test can't run past -timeout and skip Cleanup; fails_when=deadlineNear ignores the longest sub-test or run stops recording it; why_new=TestRunConformance_DeadlineNear only triggers on deadlineReserve alone; seam=none; no_claim=the exact reserve value
+func TestRunConformance_DeadlineEstimate(t *testing.T) {
+	deadline, ok := t.Deadline()
+	if !ok {
+		t.Skip("the test binary has no deadline (-timeout 0)")
+	}
+	if time.Until(deadline) < 2*deadlineReserve {
+		t.Skip("the deadline of the test binary is too near for this test")
+	}
+	c := &conformance{t: t, names: map[*testing.T]string{}}
+	checkFalse(t, c.deadlineNear(), "a deadline further away than deadlineReserve must not be near")
+
+	c.run(t, "Slow", func(t *testing.T) { time.Sleep(10 * time.Millisecond) })
+	checkTrue(t, c.longest >= 10*time.Millisecond, "run must record the duration of a top level sub-test, got %s", c.longest)
+	c.run(t, "Quick", func(t *testing.T) {})
+	checkTrue(t, c.longest >= 10*time.Millisecond, "run must keep the longest duration, got %s", c.longest)
+
+	// A sub-test as long as the time left would run past the deadline
+	c.longest = time.Until(deadline)
+	checkTrue(t, c.deadlineNear(), "the deadline must be near when the longest sub-test so far doesn't fit before it")
+	checkFalse(t, c.outOfTime, "deadlineNear must not change the state of the suite")
+}
+
 // TestDeadlineNearHelper runs the suite with a deadlineReserve longer
 // than the -test.timeout of TestRunConformance_DeadlineNear.
 func TestDeadlineNearHelper(t *testing.T) {
