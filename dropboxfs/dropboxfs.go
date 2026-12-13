@@ -742,8 +742,9 @@ func (dbfs *fileSystem) deleteFile(ctx context.Context, p string, meta files.IsM
 // moveCase renames the API path src to dest, which differs only in case
 // or in another form that Dropbox maps to the same path, like another
 // Unicode normalization. Dropbox may refuse that as a move onto itself,
-// then src is moved to a temporary name in the same folder first. The conflict handling of
-// relocate must never run for such a move: it would delete src.
+// then src is moved to a temporary name in the same folder first.
+// The conflict handling of relocate must never run for such a move:
+// it would delete src.
 func (dbfs *fileSystem) moveCase(ctx context.Context, src, dest string) error {
 	defer dbfs.cache.Delete(src)
 	_, err := dbfs.relocateV2(ctx, true, src, dest)

@@ -5,6 +5,48 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses Go's `vMAJOR.MINOR.PATCH` tag scheme.
 
+## [v1.0.3] - 2026-12-13
+
+A patch release for dropboxfs, now tested against the live Dropbox API, and
+for the fstest conformance suite, which now survives an earlier run that was
+killed and a `go test -timeout` that runs short. The other modules are
+unchanged.
+
+### Added
+
+- The dropboxfs tests run against a real Dropbox account when
+  `DROPBOX_ACCESS_TOKEN` is set, each run in its own new directory below
+  `DROPBOX_TEST_DIR` that is removed afterwards; directories that runs
+  killed more than 24 hours ago are removed too. The live suite takes longer
+  than the 10 minute default of `go test`, so run it with `-timeout 30m`.
+
+### Changed
+
+- fstest `RunConformance` removes the work directory that an earlier run
+  left behind when it ended before its `Cleanup` sub-test. Any other entry
+  in `Config.TestDir` that is not part of the seed, also one inside a seed
+  directory, now fails `WriteSeed` before the suite writes or removes
+  anything, instead of being deleted by `Cleanup` at the end.
+- When the deadline of `go test -timeout` gets close, `RunConformance`
+  skips its remaining sub-tests, still runs `Cleanup` and `Close`, and fails
+  with an error asking for a longer `-timeout`, instead of panicking with
+  its files left in `Config.TestDir`. If `WriteSeed` was skipped, `Cleanup`
+  removes only the suite's work directory.
+
+### Fixed
+
+- dropboxfs `ValidateName` accepts only names that Dropbox stores, so a copy
+  of a folder fails before it writes anything. It now rejects a name with a
+  backslash or a trailing space, which the Dropbox API refuses as a
+  malformed path, and the names Dropbox doesn't store: `desktop.ini`,
+  `thumbs.db`, `.ds_store`, `icon\r`, `.dropbox` and `.dropbox.attr` in any
+  case, and the temporary files of office programs that start with `~$` or
+  `.~`, or with `~` and end with `.tmp`.
+- dropboxfs `CopyFile` and `Move` deleted the source when the destination
+  named the same file in another Unicode normalization, like `é` as one or
+  as two code points, which Dropbox maps to the same path. `CopyFile` is now
+  a no-op for such a destination and `Move` renames the file or folder.
+
 ## [v1.0.2] - 2026-12-13
 
 A patch release for azureblobfs, now tested against a real Azure storage

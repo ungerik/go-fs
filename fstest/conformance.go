@@ -397,9 +397,10 @@ var alwaysRun = map[string]bool{"Cleanup": true, "Close": true}
 // time panics without running the Cleanup sub-test, which removes the
 // files of the suite. The suite then fails with an error that asks for
 // a longer -timeout. This is an estimate: a sub-test that takes longer
-// than the longest one before it plus the reserve still runs out of time. Cleanup and Close always run, but if WriteSeed was
-// skipped Cleanup removes only the work directory of the suite, because
-// only WriteSeed checks that TestDir holds only the entries of the suite.
+// than the longest one before it plus the reserve still runs out of time.
+// Cleanup and Close always run, but if WriteSeed was skipped Cleanup
+// removes only the work directory of the suite, because only WriteSeed
+// checks that TestDir holds only the entries of the suite.
 func (c *conformance) run(t *testing.T, name string, test func(*testing.T)) bool {
 	t.Helper()
 	fullName := name
