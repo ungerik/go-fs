@@ -31,6 +31,13 @@ SharePoint have not yet been tested live.
   and a destination the server treats as an alias of the source is renamed (or
   treated as a no-op for copy) rather than deleted.
 
+### Changed
+
+- Updated the dependencies of every module within `go 1.26.0`, among them
+  `golang.org/x/net` v0.65.0, `golang.org/x/crypto` v0.61.0,
+  `golang.org/x/sys` v0.51.0, `golang.org/x/oauth2` v0.38.0, the AWS SDK
+  (`service/s3` v1.118.1) and Azure `azcore` v1.24.1.
+
 ## [v1.0.3] - 2026-12-13
 
 A patch release for dropboxfs, now tested against the live Dropbox API, and
