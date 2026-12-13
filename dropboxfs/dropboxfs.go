@@ -202,12 +202,48 @@ func (dbfs *fileSystem) ReadableWritable() (readable, writable bool) {
 // valid UTF-8 is an error wrapping os.ErrInvalid, because the JSON of the
 // Dropbox API would replace its invalid bytes with U+FFFD and the file
 // would get another name, and so is a name with a NUL character, which
-// no file system stores. Existing files are read with every name.
+// no file system stores, and a name with a backslash or a trailing space,
+// which the Dropbox API refuses as a malformed path, and a name that
+// the Dropbox API refuses as a disallowed name, see isDisallowedName.
+// Existing files are read with every name.
 func (dbfs *fileSystem) ValidateName(name string) error {
 	if !utf8.ValidString(name) {
 		return fmt.Errorf("%w: dropboxfs name %.200q is not valid UTF-8", os.ErrInvalid, name)
 	}
+	if strings.Contains(name, `\`) {
+		return fmt.Errorf("%w: dropboxfs name %.200q contains a backslash", os.ErrInvalid, name)
+	}
+	if strings.HasSuffix(name, " ") {
+		return fmt.Errorf("%w: dropboxfs name %.200q ends with a space", os.ErrInvalid, name)
+	}
+	if isDisallowedName(name) {
+		return fmt.Errorf("%w: dropboxfs name %.200q is a name that Dropbox doesn't store", os.ErrInvalid, name)
+	}
 	return fsimpl.ValidateNoNUL("dropboxfs name", name)
+}
+
+// disallowedNames are the lower case names of the files that Windows,
+// macOS and the Dropbox apps create in folders, which the Dropbox API
+// refuses with path/disallowed_name in every case.
+var disallowedNames = map[string]bool{
+	"desktop.ini":   true,
+	"thumbs.db":     true,
+	".ds_store":     true,
+	"icon\r":        true,
+	".dropbox":      true,
+	".dropbox.attr": true,
+}
+
+// isDisallowedName reports if the Dropbox API refuses name with
+// path/disallowed_name: one of disallowedNames in any case, and the
+// temporary files of Microsoft Office ("~$" prefix), of LibreOffice
+// (".~" prefix) and of other programs ("~" prefix and ".tmp" extension).
+func isDisallowedName(name string) bool {
+	lower := strings.ToLower(name)
+	return disallowedNames[lower] ||
+		strings.HasPrefix(lower, "~$") ||
+		strings.HasPrefix(lower, ".~") ||
+		(strings.HasPrefix(lower, "~") && strings.HasSuffix(lower, ".tmp"))
 }
 
 func (dbfs *fileSystem) RootDir() fs.File {
@@ -532,7 +568,9 @@ func (dbfs *fileSystem) MakeDir(dirPath string, perm fs.Permissions) error {
 //
 // An existing file at destFile is replaced, an existing folder
 // is an fs.ErrIsDirectory. Copying a file onto itself, also with
-// a destination that differs only in case, is a no-op.
+// a destination that differs only in case or in another form that
+// Dropbox maps to the same path, like another Unicode normalization,
+// is a no-op.
 func (dbfs *fileSystem) CopyFile(ctx context.Context, srcFile string, destFile string) error {
 	if err := dbfs.check(ctx); err != nil {
 		return err
@@ -563,7 +601,8 @@ func (dbfs *fileSystem) CopyFile(ctx context.Context, srcFile string, destFile s
 // if filePath is a folder), an existing folder is an error wrapping
 // os.ErrExist and is neither deleted nor merged.
 // Moving a folder into itself is an error wrapping os.ErrInvalid.
-// Renames that only change the case of a name are supported.
+// Renames that only change the case of a name, or its Unicode
+// normalization, are supported.
 //
 // When filePath and destPath are the same after path cleaning, Move
 // returns nil without calling the Dropbox API, matching the no-op
@@ -631,19 +670,29 @@ func (dbfs *fileSystem) relocate(ctx context.Context, move bool, src, dest strin
 		if statErr != nil {
 			return statErr
 		}
+		// The source is checked on the server before anything is
+		// deleted, because CopyFile checked it in the cache and it may
+		// have become a folder since then.
+		srcMeta, srcInfo, statErr := dbfs.metadata(ctx, src, src)
+		if statErr != nil {
+			return statErr
+		}
+		if id := metadataID(srcMeta); id != "" && id == metadataID(destMeta) {
+			// dest names the source itself in a form that Dropbox maps
+			// to the same path, like another Unicode normalization.
+			// Deleting the entry in the way would delete the source.
+			if !move {
+				return nil
+			}
+			return dbfs.moveCase(ctx, src, dest)
+		}
 		switch {
 		case destInfo.IsDir && move:
 			return fs.NewErrAlreadyExists(destInfo.File)
 		case destInfo.IsDir:
 			return fs.NewErrIsDirectory(destInfo.File)
 		}
-		// A folder never replaces a file. The source is checked on the
-		// server before the file is deleted, because CopyFile checked it
-		// in the cache and it may have become a folder since then.
-		_, srcInfo, statErr := dbfs.metadata(ctx, src, src)
-		if statErr != nil {
-			return statErr
-		}
+		// A folder never replaces a file
 		switch {
 		case srcInfo.IsDir && move:
 			return fs.NewErrIsNotDirectory(destInfo.File)
@@ -667,6 +716,17 @@ func (dbfs *fileSystem) relocate(ctx context.Context, move bool, src, dest strin
 	return nil
 }
 
+// metadataID returns the id of a file or folder, or "" for other metadata.
+func metadataID(meta files.IsMetadata) string {
+	switch m := meta.(type) {
+	case *files.FileMetadata:
+		return m.Id
+	case *files.FolderMetadata:
+		return m.Id
+	}
+	return ""
+}
+
 // deleteFile deletes the file of the API path p with the metadata meta,
 // but only the version of meta.
 func (dbfs *fileSystem) deleteFile(ctx context.Context, p string, meta files.IsMetadata) error {
@@ -679,9 +739,10 @@ func (dbfs *fileSystem) deleteFile(ctx context.Context, p string, meta files.IsM
 	return dbfs.wrapErr(p, err)
 }
 
-// moveCase renames the API path src to dest, which differs only in case.
-// Dropbox may refuse that as a move onto itself, then src is moved to
-// a temporary name in the same folder first. The conflict handling of
+// moveCase renames the API path src to dest, which differs only in case
+// or in another form that Dropbox maps to the same path, like another
+// Unicode normalization. Dropbox may refuse that as a move onto itself,
+// then src is moved to a temporary name in the same folder first. The conflict handling of
 // relocate must never run for such a move: it would delete src.
 func (dbfs *fileSystem) moveCase(ctx context.Context, src, dest string) error {
 	defer dbfs.cache.Delete(src)

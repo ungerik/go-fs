@@ -125,8 +125,10 @@ func (c *fakeClient) nextID() string {
 	return strconv.Itoa(c.counter)
 }
 
+// key returns the key of the entry of p. Like Dropbox it ignores the case
+// and the Unicode normalization, the latter only for "é" as a stand-in.
 func key(p string) string {
-	return strings.ToLower(p)
+	return strings.ToLower(strings.ReplaceAll(p, "e\u0301", "\u00e9"))
 }
 
 // get returns the entry of p, the root as a folder entry.

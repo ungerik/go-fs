@@ -131,6 +131,12 @@ go test -run 'TestConformance/OptionalWrite/Truncate' -v ./...
 The full list of sub-tests is in the
 [fstest reference](reference-fstest.md#sub-tests).
 
+Against a slow remote service the suite can need more than the 10 minute
+default timeout of `go test`; pass a longer one like `-timeout 30m`. If the
+time runs short, the suite skips its remaining sub-tests, still runs
+`Cleanup` and `Close`, and fails with an error asking for a longer `-timeout`
+instead of panicking with its files left in `TestDir`.
+
 ### 5. Opt out of a check temporarily
 
 Minor versions of go-fs may add checks to the suite. When an update adds one

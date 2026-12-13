@@ -72,6 +72,26 @@ func TestRunConformance_ReadOnly(t *testing.T) {
 	RunConformance(t, ref, Config{TestDir: testDir, Seed: seed})
 }
 
+// TestRunConformance_Leftovers verifies that a run passes after an earlier
+// run that ended before its Cleanup sub-test, like when the test binary
+// ran out of time: the suite overwrites the seed and removes its work
+// directory before it starts, so every run starts the same.
+func TestRunConformance_Leftovers(t *testing.T) {
+	ctx := t.Context()
+	ref, testDir := newMemMock("/")
+	seed := DefaultSeed()
+	for _, name := range seed.files() {
+		path := ref.CleanPath(testDir, name)
+		mustNoError(t, ref.MakeAllDirs(parentPath(path), 0), "MakeAllDirs")
+		mustNoError(t, ref.WriteAll(ctx, path, []byte("modified by the earlier run"), 0), "WriteAll(%q)", path)
+	}
+	leftover := ref.CleanPath(testDir, "fstest-work", "dir", "left.txt")
+	mustNoError(t, ref.MakeAllDirs(parentPath(leftover), 0), "MakeAllDirs")
+	mustNoError(t, ref.WriteAll(ctx, leftover, []byte("left"), 0), "WriteAll(%q)", leftover)
+
+	RunConformance(t, ref, Config{TestDir: testDir, Seed: seed})
+}
+
 func parentPath(p string) string {
 	return p[:strings.LastIndexByte(p, '/')]
 }
@@ -102,6 +122,14 @@ var violations = map[string]struct {
 	subTest string
 	apply   func(ref *MockFullyFeaturedFileSystem)
 }{
+	// Not a violation of the file system, but of the contract of
+	// Config.TestDir: an entry that is not the suite's must stop the
+	// suite in WriteSeed before it writes or removes anything
+	"ForeignEntryInTestDir": {"WriteSeed", func(ref *MockFullyFeaturedFileSystem) {
+		if err := ref.MakeDir("/test/not-the-suites", 0); err != nil {
+			panic(err)
+		}
+	}},
 	"ListDirMissingDirIsEmpty": {"ReadErrors/NotExist", func(ref *MockFullyFeaturedFileSystem) {
 		base := *ref
 		ref.MockListDir = func(ctx context.Context, dirPath string, patterns []string, callback func(*fs.FileInfo) error) error {
@@ -333,6 +361,41 @@ func TestRunConformance_DetectsViolations(t *testing.T) {
 			checkTrue(t, strings.Contains(string(output), failed), "the output must contain %q:\n%s", failed, output)
 		})
 	}
+}
+
+// TestRunConformance_DeadlineNear runs the suite in a subprocess whose
+// deadline leaves less than deadlineReserve: it must skip its sub-tests,
+// still run Cleanup and Close, and fail with an error that asks for
+// a longer -timeout instead of panicking when the time is up.
+func TestRunConformance_DeadlineNear(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDeadlineNearHelper$", "-test.v", "-test.count=1", "-test.timeout=1h")
+	cmd.Env = append(os.Environ(), "FSTEST_DEADLINE_NEAR=1")
+	output, err := cmd.CombinedOutput()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("the suite must fail when the deadline is near, got error %v and output:\n%s", err, output)
+	}
+	for _, want := range []string{
+		"run go test with a longer -timeout",
+		"--- SKIP: TestDeadlineNearHelper/Metadata ",
+		"--- SKIP: TestDeadlineNearHelper/WriteSeed ",
+		"--- PASS: TestDeadlineNearHelper/Cleanup ",
+		"--- PASS: TestDeadlineNearHelper/Close ",
+	} {
+		checkTrue(t, strings.Contains(string(output), want), "the output must contain %q:\n%s", want, output)
+	}
+	checkFalse(t, strings.Contains(string(output), "panic:"), "the suite must not panic:\n%s", output)
+}
+
+// TestDeadlineNearHelper runs the suite with a deadlineReserve longer
+// than the -test.timeout of TestRunConformance_DeadlineNear.
+func TestDeadlineNearHelper(t *testing.T) {
+	if os.Getenv("FSTEST_DEADLINE_NEAR") == "" {
+		t.Skip("only runs in the subprocess of TestRunConformance_DeadlineNear")
+	}
+	deadlineReserve = 2 * time.Hour
+	ref, testDir := newMemMock("/")
+	RunConformance(t, ref, Config{TestDir: testDir})
 }
 
 // TestViolationHelper runs the suite against a variant of the reference

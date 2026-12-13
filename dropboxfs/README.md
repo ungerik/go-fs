@@ -113,8 +113,14 @@ defer dbxFS.Close()
   case-only renames; `CopyFile` onto the same path in different casing is a
   no-op.
 - **Names.** `ValidateName` rejects names that are not valid UTF-8 (whose
-  bytes JSON encoding would replace) or contain a NUL character, so a copy or
-  move into Dropbox fails before writing anything.
+  bytes JSON encoding would replace), contain a NUL character or a backslash,
+  or end with a space (the Dropbox API refuses the last two as
+  `path/malformed_path`), and the names that the Dropbox API refuses as
+  `path/disallowed_name` in any case: `desktop.ini`, `thumbs.db`, `.ds_store`,
+  `icon\r`, `.dropbox`, `.dropbox.attr`, and temporary files starting with
+  `~$` or `.~`, or starting with `~` and ending with `.tmp`. So a copy or move
+  into Dropbox fails before writing anything, also of a folder that Windows
+  or macOS created these files in.
 - **Folders.** Matching the Dropbox API, `MakeDir`, uploads, `Move`, and
   `CopyFile` automatically create missing parent folders.
 - **Uploads.** Files up to 150 MiB upload in a single request; larger files
@@ -158,12 +164,18 @@ defer dbxFS.Close()
 Unit tests run offline without any configuration: `TestConformance` runs the
 go-fs conformance suite against an in-memory fake of the Dropbox files API
 (`fakeclient_test.go`) that models case-insensitive paths, conflicts,
-pagination, and upload sessions. `TestConformanceOnline` runs against a real
-Dropbox account and skips unless `DROPBOX_ACCESS_TOKEN` is set:
+pagination, and upload sessions. `TestConformanceOnline` and
+`TestValidateNameOnline` run against a real Dropbox account and skip unless
+`DROPBOX_ACCESS_TOKEN` is set:
 
 ```bash
 go test ./...
 ```
+
+> [!IMPORTANT]
+> With `DROPBOX_ACCESS_TOKEN` set, run the tests with `-timeout 30m`. The live
+> conformance suite takes longer than the 10 minute default timeout of
+> `go test`, and with the default it skips its last checks and fails.
 
 Running the live test is a manual step. **Never commit a token**: export it in
 the shell running the tests rather than writing it into a file in the
@@ -198,34 +210,40 @@ session.
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
 | `DROPBOX_ACCESS_TOKEN` | yes | — | access token from step 1 (live test skips without it) |
-| `DROPBOX_TEST_DIR` | no | `/go-fs-test` | directory the conformance suite operates in |
+| `DROPBOX_TEST_DIR` | no | `/go-fs-test` | directory in which every run of the conformance suite creates its own run directory |
 | `DROPBOX_MUTE` | no | unset | `true` or `1` mutes Dropbox change notifications |
 
 > [!WARNING]
-> The conformance suite creates, overwrites, and deletes files below
-> `DROPBOX_TEST_DIR` and removes everything inside that directory when done.
-> Point it only at a dedicated test directory, never at real data. With an
-> App folder app, the path is relative to the app folder, so the default
-> `/go-fs-test` maps to `Apps/<app name>/go-fs-test` and nothing outside it
-> can be touched.
+> Every run of the conformance suite works in its own directory
+> `DROPBOX_TEST_DIR/run-<UTC start time>-<random>`, which it creates and
+> removes again, and it removes run directories older than 24 hours that
+> killed runs left behind. Point `DROPBOX_TEST_DIR` only at a dedicated test
+> directory, never at real data. With an App folder app, the path is
+> relative to the app folder, so the default `/go-fs-test` maps to
+> `Apps/<app name>/go-fs-test` and nothing outside it can be touched.
 
 ### 3. Run the tests
 
 ```bash
 cd dropboxfs
  export DROPBOX_ACCESS_TOKEN='sl.your-token-here'
-go test -v ./...
+go test -v -timeout 30m ./...
 ```
 
 The leading space before `export` keeps the token out of shell history when
 history ignoring is enabled (`HISTCONTROL=ignorespace` in bash,
 `setopt HIST_IGNORE_SPACE` in zsh; neither is on by default).
 
-To run only the live conformance suite:
+To run only the live tests:
 
 ```bash
-go test -v -run 'TestConformanceOnline$' ./...
+go test -v -timeout 30m -run 'Online' ./...
 ```
+
+The live suite makes thousands of API calls and can take longer than the
+10 minute default timeout of `go test`. If the time runs short, the suite
+skips its remaining checks, still removes its run directory, and fails with
+an error asking for a longer `-timeout`.
 
 If the tests fail with `expired_access_token`, generate a new token. If they
 fail with `missing_scope`, enable the missing scope from the table above and
