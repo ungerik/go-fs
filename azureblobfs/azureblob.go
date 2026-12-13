@@ -833,8 +833,11 @@ func (f *fileSystem) Touch(filePath string, perm fs.Permissions) error {
 		BlobContentLanguage:    props.ContentLanguage,
 		BlobContentDisposition: props.ContentDisposition,
 	}, &blob.SetHTTPHeadersOptions{AccessConditions: ifMatch(props.ETag)})
-	if bloberror.HasCode(err, bloberror.ConditionNotMet) {
-		return nil // Changed in the meantime, so modified anyway
+	// Changed or deleted in the meantime, which comes after this Touch.
+	// Azure answers the If-Match of a deleted blob with 404 BlobNotFound,
+	// Azurite with 412 ConditionNotMet.
+	if bloberror.HasCode(err, bloberror.ConditionNotMet) || isNotFound(err) {
+		return nil
 	}
 	return redactErr(err)
 }
@@ -1252,7 +1255,9 @@ func (f *fileSystem) moveBlobs(ctx context.Context, blobs []listedBlob, src, des
 		// the completed copy of the version of b that Move found: a
 		// successful copy from the URL of b, completed after b was last
 		// modified, with the size of b and its Content-MD5 if both have one.
-		// The copy properties survive a change of the metadata of target,
+		// The copy properties survive a change of the metadata of target
+		// (Set Blob Properties, which Touch sends, removes them, so a
+		// touched copy is not recognized and Move stops safely),
 		// so an older copy of b, from before it was last modified, doesn't
 		// count. A copy of a snapshot or a version of b doesn't count either,
 		// its content can be older than that of b with the same size, and a

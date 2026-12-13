@@ -188,9 +188,10 @@ are deleted with it:
     `Content-MD5`, and completion time) and continues.
 - **Touch.** Updates modification time by re-setting the blob's content
   headers (Set Blob Properties), preserving them, the metadata (including key
-  casing), and the content. For a missing
+  casing), and the content; it needs the read permission. For a missing
   path, `Touch` creates an empty blob conditionally so a concurrently created
-  blob is never overwritten.
+  blob is never overwritten. A blob replaced or deleted while `Touch` runs
+  is left alone.
 - **Permissions and links.** Access is governed by Azure roles and SAS tokens;
   reported permissions are `azureblobfs.DefaultPermissions` and
   `azureblobfs.DefaultDirPermissions`. There are no symbolic links and no

@@ -321,6 +321,13 @@ func TestNew(t *testing.T) {
 	f, err := New(t.Context(), client, &Options{SkipContainerCheck: true})
 	require.NoError(t, err, "SkipContainerCheck must not send a request")
 	assert.Equal(t, "azblob://account.blob.core.windows.net/assets", f.Prefix(), "the SAS is not part of the prefix")
+
+	// The path-style URL of an emulator keeps the account in the prefix
+	emulator, err := container.NewClientWithNoCredential("http://127.0.0.1:1/devstoreaccount1/c?sig=SECRET", noRetries)
+	require.NoError(t, err)
+	emulatorFS, err := New(t.Context(), emulator, &Options{SkipContainerCheck: true})
+	require.NoError(t, err)
+	assert.Equal(t, "azblob://127.0.0.1:1/devstoreaccount1/c", emulatorFS.Prefix())
 	assert.Equal(t, "account.blob.core.windows.net/assets", f.ID())
 	assert.Equal(t, "Azure Blob Storage", f.Name())
 	assert.Equal(t, "Azure Blob Storage azblob://account.blob.core.windows.net/assets", f.String())
@@ -552,9 +559,9 @@ func newOptionsFileSystem(t *testing.T, opts *container.ClientOptions) *fileSyst
 }
 
 // TestTouch_CreatedConcurrently checks that Touch of a missing blob doesn't
-// overwrite a blob that another client creates between the listing and
-// the upload of the empty blob, which Touch used to replace with an
-// empty one. The upload is conditional now (If-None-Match: *).
+// overwrite a blob that another client creates between the check for the
+// blob and the upload of the empty blob, which Touch used to replace with
+// an empty one. The upload is conditional now (If-None-Match: *).
 // The policy of the client creates the blob right before the upload.
 func TestTouch_CreatedConcurrently(t *testing.T) {
 	blobFS := newTestFileSystem(t, nil)
@@ -578,6 +585,81 @@ func TestTouch_CreatedConcurrently(t *testing.T) {
 	data, err := blobFS.ReadAll(ctx, "/"+name)
 	require.NoError(t, err)
 	assert.Equal(t, "concurrent", string(data), "Touch must not overwrite the blob")
+}
+
+// TestTouch_ChangedConcurrently checks Touch of a blob that another client
+// replaces or deletes between its GetProperties and its Set Blob
+// Properties: Touch must not set the old content headers on the new blob,
+// and must not fail, because the change comes after the Touch. Azure
+// answers the If-Match of the deleted blob with 404, Azurite with 412.
+// Value: protects=Touch keeps the headers of a blob replaced mid-Touch and
+// succeeds for one deleted mid-Touch; fails_when=the If-Match pin is dropped,
+// or the 412/404 answer is returned as an error; why_new=only the missing-blob
+// race of Touch was tested; seam=none; no_claim=the 404 branch runs only on
+// a real account.
+func TestTouch_ChangedConcurrently(t *testing.T) {
+	blobFS := newTestFileSystem(t, nil)
+	other := testClient(t)
+	ctx := t.Context()
+	t.Cleanup(func() { _ = blobFS.RemoveAll(context.Background(), "/touch-changed") })
+
+	for _, tc := range []struct {
+		name   string
+		change func(ctx context.Context, name string) error
+		check  func(t *testing.T, name string)
+	}{
+		{
+			name: "replaced",
+			change: func(ctx context.Context, name string) error {
+				_, err := other.NewBlockBlobClient(name).UploadBuffer(ctx, []byte("new"), &blockblob.UploadBufferOptions{
+					HTTPHeaders: &blob.HTTPHeaders{BlobContentType: new("text/x-new")},
+				})
+				return err
+			},
+			check: func(t *testing.T, name string) {
+				props, err := other.NewBlobClient(name).GetProperties(t.Context(), nil)
+				require.NoError(t, err)
+				assert.Equal(t, "text/x-new", deref(props.ContentType), "Touch must not set the old headers")
+				data, err := blobFS.ReadAll(t.Context(), "/"+name)
+				require.NoError(t, err)
+				assert.Equal(t, "new", string(data))
+			},
+		},
+		{
+			name: "deleted",
+			change: func(ctx context.Context, name string) error {
+				_, err := other.NewBlobClient(name).Delete(ctx, nil)
+				return err
+			},
+			check: func(t *testing.T, name string) {
+				_, err := blobFS.Stat("/" + name)
+				assert.ErrorIs(t, err, os.ErrNotExist, "Touch must not recreate the deleted blob")
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			name := "touch-changed/" + tc.name + ".txt"
+			_, err := other.NewBlockBlobClient(name).UploadBuffer(ctx, []byte("old"), &blockblob.UploadBufferOptions{
+				HTTPHeaders: &blob.HTTPHeaders{BlobContentType: new("text/x-old")},
+			})
+			require.NoError(t, err)
+			var changed atomic.Bool
+			racing := newPolicyFileSystem(t, func(req *policy.Request) (*http.Response, error) {
+				raw := req.Raw()
+				if raw.Method == http.MethodPut && raw.URL.Query().Get("comp") == "properties" &&
+					strings.HasSuffix(raw.URL.Path, "/"+name) && changed.CompareAndSwap(false, true) {
+					if err := tc.change(raw.Context(), name); err != nil {
+						return nil, err
+					}
+				}
+				return req.Next()
+			})
+
+			require.NoError(t, racing.Touch("/"+name, 0))
+			require.True(t, changed.Load(), "the policy must have changed the blob")
+			tc.check(t, name)
+		})
+	}
 }
 
 // emptyFirstPagePolicy returns a policy that answers the first request of
@@ -616,7 +698,8 @@ func emptyFirstPagePolicy(prefix string, emptyPages *atomic.Int32) requestPolicy
 // an empty listing page with a continuation marker, which it may do for
 // any listing. Touch read only the first page, so it took an existing blob
 // for a missing one, which it replaced with an empty blob, and a directory
-// for a missing path, where it created an empty blob.
+// for a missing path, where it created an empty blob. Touch finds an
+// existing blob with GetProperties now, only the directory check lists.
 func TestTouch_EmptyListingPage(t *testing.T) {
 	blobFS := newTestFileSystem(t, nil)
 	client := testClient(t)
