@@ -1378,14 +1378,31 @@ func (st *fakeStore) copyRange(w http.ResponseWriter, r *http.Request) ([]byte, 
 	return src.data, true
 }
 
+// handler serves the S3 API from the store. It reads the request body
+// before taking the lock and writes the response after releasing it,
+// because s3fs may stream a download into an upload: holding the lock
+// while one request waits for the other would deadlock.
 func (st *fakeStore) handler(w http.ResponseWriter, r *http.Request) {
-	st.mtx.Lock()
-	defer st.mtx.Unlock()
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "IncompleteBody")
 		return
 	}
+	rec := httptest.NewRecorder()
+	st.mtx.Lock()
+	st.handle(rec, r, body)
+	st.mtx.Unlock()
+	maps.Copy(w.Header(), rec.Header())
+	w.WriteHeader(rec.Code)
+	if rec.Flushed {
+		// Flushing the header sends the body chunked, without Content-Length
+		w.(http.Flusher).Flush()
+	}
+	_, _ = w.Write(rec.Body.Bytes())
+}
+
+// handle serves one request with the lock held.
+func (st *fakeStore) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 	st.requests = append(st.requests, r.Clone(context.Background()))
 	query := r.URL.Query()
 	k := strings.TrimPrefix(r.URL.Path, "/bucket/")
