@@ -110,8 +110,9 @@ defer dbxFS.Close()
 - **Case insensitivity.** Dropbox paths are case-insensitive: `/Docs/a.txt`
   and `/docs/A.TXT` refer to the same file. `FileInfo` values report names in
   the casing Dropbox stores (typically the creation casing). `Move` supports
-  case-only renames; `CopyFile` onto the same path in different casing is a
-  no-op.
+  renames that change only the case of a name or its Unicode normalization
+  (like `é` as one or as two code points), which Dropbox maps to the same
+  path; `CopyFile` onto such a variant of its source is a no-op.
 - **Names.** `ValidateName` rejects names that are not valid UTF-8 (whose
   bytes JSON encoding would replace), contain a NUL character or a backslash,
   or end with a space (the Dropbox API refuses the last two as
@@ -210,11 +211,11 @@ session.
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
 | `DROPBOX_ACCESS_TOKEN` | yes | — | access token from step 1 (live test skips without it) |
-| `DROPBOX_TEST_DIR` | no | `/go-fs-test` | directory in which every run of the conformance suite creates its own run directory |
+| `DROPBOX_TEST_DIR` | no | `/go-fs-test` | directory in which every run of a live test creates its own run directory |
 | `DROPBOX_MUTE` | no | unset | `true` or `1` mutes Dropbox change notifications |
 
 > [!WARNING]
-> Every run of the conformance suite works in its own directory
+> Every run of a live test works in its own directory
 > `DROPBOX_TEST_DIR/run-<UTC start time>-<random>`, which it creates and
 > removes again, and it removes run directories older than 24 hours that
 > killed runs left behind. Point `DROPBOX_TEST_DIR` only at a dedicated test
