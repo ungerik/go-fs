@@ -130,6 +130,14 @@ var violations = map[string]struct {
 			panic(err)
 		}
 	}},
+	// Also an entry in a directory of the seed, which Cleanup would remove
+	"ForeignEntryInSeedDir": {"WriteSeed", func(ref *MockFullyFeaturedFileSystem) {
+		for _, dir := range []string{"/test/sub", "/test/sub/not-the-suites"} {
+			if err := ref.MakeDir(dir, 0); err != nil {
+				panic(err)
+			}
+		}
+	}},
 	"ListDirMissingDirIsEmpty": {"ReadErrors/NotExist", func(ref *MockFullyFeaturedFileSystem) {
 		base := *ref
 		ref.MockListDir = func(ctx context.Context, dirPath string, patterns []string, callback func(*fs.FileInfo) error) error {
@@ -365,8 +373,10 @@ func TestRunConformance_DetectsViolations(t *testing.T) {
 
 // TestRunConformance_DeadlineNear runs the suite in a subprocess whose
 // deadline leaves less than deadlineReserve: it must skip its sub-tests,
-// still run Cleanup and Close, and fail with an error that asks for
-// a longer -timeout instead of panicking when the time is up.
+// fail with an error that asks for a longer -timeout instead of panicking
+// when the time is up, and still run Close. Cleanup must remove nothing,
+// because the skipped WriteSeed didn't check that TestDir holds only the
+// entries of the suite.
 func TestRunConformance_DeadlineNear(t *testing.T) {
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDeadlineNearHelper$", "-test.v", "-test.count=1", "-test.timeout=1h")
 	cmd.Env = append(os.Environ(), "FSTEST_DEADLINE_NEAR=1")
@@ -379,12 +389,13 @@ func TestRunConformance_DeadlineNear(t *testing.T) {
 		"run go test with a longer -timeout",
 		"--- SKIP: TestDeadlineNearHelper/Metadata ",
 		"--- SKIP: TestDeadlineNearHelper/WriteSeed ",
-		"--- PASS: TestDeadlineNearHelper/Cleanup ",
+		"--- SKIP: TestDeadlineNearHelper/Cleanup ",
 		"--- PASS: TestDeadlineNearHelper/Close ",
 	} {
 		checkTrue(t, strings.Contains(string(output), want), "the output must contain %q:\n%s", want, output)
 	}
 	checkFalse(t, strings.Contains(string(output), "panic:"), "the suite must not panic:\n%s", output)
+	checkFalse(t, strings.Contains(string(output), foreignEntryRemoved), "Cleanup must not remove an entry that is not the suite's:\n%s", output)
 }
 
 // TestRunConformance_DeadlineEstimate checks the estimate of the deadline
@@ -416,14 +427,30 @@ func TestRunConformance_DeadlineEstimate(t *testing.T) {
 	checkFalse(t, c.outOfTime, "deadlineNear must not change the state of the suite")
 }
 
+// foreignEntryRemoved is the error of TestDeadlineNearHelper
+// when the suite removed an entry of TestDir that is not its own.
+const foreignEntryRemoved = "the entry that is not the suite's was removed"
+
 // TestDeadlineNearHelper runs the suite with a deadlineReserve longer
-// than the -test.timeout of TestRunConformance_DeadlineNear.
+// than the -test.timeout of TestRunConformance_DeadlineNear, in a TestDir
+// with an entry that is not the suite's.
 func TestDeadlineNearHelper(t *testing.T) {
 	if os.Getenv("FSTEST_DEADLINE_NEAR") == "" {
 		t.Skip("only runs in the subprocess of TestRunConformance_DeadlineNear")
 	}
 	deadlineReserve = 2 * time.Hour
 	ref, testDir := newMemMock("/")
+	foreign := ref.CleanPath(testDir, "not-the-suites.txt")
+	mustNoError(t, ref.WriteAll(t.Context(), foreign, []byte("x"), 0), "WriteAll(%q)", foreign)
+	// The suite closes the file system, so a Stat after it can't check the
+	// foreign file. Every removal of the mock, RemoveAll included, ends in Remove.
+	remove := ref.MockRemove
+	ref.MockRemove = func(filePath string) error {
+		if filePath == foreign || filePath == testDir {
+			t.Error(foreignEntryRemoved)
+		}
+		return remove(filePath)
+	}
 	RunConformance(t, ref, Config{TestDir: testDir})
 }
 

@@ -68,7 +68,7 @@ type Config struct {
 | ---------------- | ------- |
 | `Name`           | Expected result of `FileSystem.Name`. Not checked if empty. |
 | `Prefix`         | Expected result of `FileSystem.Prefix`. Not checked if empty. |
-| `TestDir`        | **Required.** File system path, without prefix, that the suite works in. For a writable file system it must be empty and either exist or have an existing parent; the suite creates the seed and its own files below it and removes them afterward. `WriteSeed` removes the work directory of an earlier run that ended before its `Cleanup` sub-test and fails on any other entry that is not part of the seed, before it writes or removes anything. For a read-only file system it must already contain exactly the seed tree. |
+| `TestDir`        | **Required.** File system path, without prefix, that the suite works in. For a writable file system it must be empty and either exist or have an existing parent; the suite creates the seed and its own files below it and removes them afterward. `WriteSeed` removes the work directory of an earlier run that ended before its `Cleanup` sub-test and fails on any other entry that is not part of the seed, also one inside a seed directory, before it writes or removes anything. For a read-only file system it must already contain exactly the seed tree. |
 | `Seed`           | The tree the suite expects or creates. Uses `DefaultSeed()` if nil. |
 | `NoDirectories`  | Set for read-only file systems without a directory concept (`httpfs`): `Stat` of `TestDir`, directory listings, and directory error checks are skipped. Write checks require directories. |
 | `SkipClose`      | Keeps the suite from calling `Close` at the end. |
@@ -148,7 +148,9 @@ the contract that broke.
 When the deadline of the test binary (`go test -timeout`) leaves less time
 than the longest top-level sub-test so far took plus one minute, the suite
 skips the remaining top-level sub-tests except `Cleanup` and `Close` and fails
-with an error asking for a longer `-timeout`.
+with an error asking for a longer `-timeout`. If `WriteSeed` was skipped,
+`Cleanup` removes nothing, because only `WriteSeed` checks that `TestDir` holds
+only the suite's entries.
 
 | Sub-test         | Runs when                                                  | Checks |
 | ---------------- | ---------------------------------------------------------- | ------ |

@@ -187,7 +187,8 @@ type Config struct {
 	// Seed and its own files below it and removes them again at the end.
 	// The work directory of an earlier run that ended before its Cleanup
 	// sub-test is removed first, any other entry that is not part of the
-	// Seed fails WriteSeed before anything is written or removed.
+	// Seed, also one in a directory of the Seed, fails WriteSeed before
+	// anything is written or removed.
 	//
 	// For read-only file systems TestDir must already contain
 	// exactly the Seed tree.
@@ -353,6 +354,10 @@ type conformance struct {
 	// where the write checks create their files
 	work        string
 	workCreated bool
+	// testDirChecked is set when WriteSeed checked that TestDir holds
+	// only entries of the suite, only then the Cleanup sub-test removes
+	// the entries of TestDir
+	testDirChecked bool
 
 	namesMtx sync.Mutex
 	names    map[*testing.T]string // sub-test names relative to t
@@ -380,7 +385,9 @@ var alwaysRun = map[string]bool{"Cleanup": true, "Close": true}
 // so far took plus deadlineReserve, because a test binary that runs out of
 // time panics without running the Cleanup sub-test, which removes the
 // files of the suite. The suite then fails with an error that asks for
-// a longer -timeout. Cleanup and Close always run.
+// a longer -timeout. Cleanup and Close always run, but Cleanup removes
+// nothing if WriteSeed was skipped, because only WriteSeed checks that
+// TestDir holds only the entries of the suite.
 func (c *conformance) run(t *testing.T, name string, test func(*testing.T)) bool {
 	t.Helper()
 	fullName := name
@@ -728,8 +735,9 @@ func (c *conformance) writeSeed(t *testing.T) {
 		mustNoError(t, c.writeFS.MakeDir(root, 0), "creating Config.TestDir %q", root)
 	}
 	if err == nil && c.readable && !c.cfg.NoDirectories {
-		c.removeLeftovers(t, root)
+		c.removeLeftovers(t)
 	}
+	c.testDirChecked = true
 	for _, dir := range c.cfg.Seed.dirs() {
 		c.makeDir(t, c.path(dir))
 	}
@@ -741,34 +749,51 @@ func (c *conformance) writeSeed(t *testing.T) {
 // removeLeftovers removes the work directory that an earlier run left in
 // the existing TestDir root when it ended before its Cleanup sub-test, for
 // example when the test binary ran out of time, so every run starts the
-// same. Seed entries are overwritten by WriteSeed. Any other entry fails
-// the test before the suite writes or removes anything, because TestDir
-// must not hold files that aren't the suite's.
-func (c *conformance) removeLeftovers(t *testing.T, root string) {
+// same. Seed entries are overwritten by WriteSeed. Any other entry, also
+// one in a directory of the seed, fails the test before the suite writes
+// or removes anything, because TestDir must not hold files that aren't
+// the suite's.
+func (c *conformance) removeLeftovers(t *testing.T) {
 	t.Helper()
-	seedFiles, seedDirs := c.cfg.Seed.entriesOf("")
-	seed := map[string]bool{}
-	for _, name := range slices.Concat(seedFiles, seedDirs) {
-		seed[name] = true
-	}
-	var work bool
-	var others []string
-	err := c.fs.ListDir(c.ctx, root, nil, func(info *fs.FileInfo) error {
-		switch {
-		case info.Name == c.work:
-			work = true
-		case !seed[info.Name]:
-			others = append(others, info.Name)
-		}
-		return nil
-	})
-	mustNoError(t, err, "ListDir(Config.TestDir %q)", root)
+	work, others := c.foreignEntries(t, "")
 	sort.Strings(others)
-	mustTrue(t, len(others) == 0, "Config.TestDir %q must be empty, it holds the entries %q that are not the suite's", root, others)
+	mustTrue(t, len(others) == 0, "Config.TestDir %q must be empty, it holds the entries %q that are not the suite's", c.path(""), others)
 	if work {
 		t.Logf("removing the work directory %q of an earlier run that ended before its Cleanup sub-test", c.work)
 		mustNoError(t, c.file(c.work).RemoveRecursive(c.ctx), "removing the work directory %q of an earlier run", c.work)
 	}
+}
+
+// foreignEntries returns the seed relative paths of the entries below the
+// existing seed directory dir ("" for TestDir) that are not part of the
+// seed, and if TestDir holds the work directory of the suite.
+func (c *conformance) foreignEntries(t *testing.T, dir string) (work bool, others []string) {
+	t.Helper()
+	files, subDirs := c.cfg.Seed.entriesOf(dir)
+	var existingSubDirs []string
+	err := c.fs.ListDir(c.ctx, c.path(dir), nil, func(info *fs.FileInfo) error {
+		rel := info.Name
+		if dir != "" {
+			rel = dir + "/" + info.Name
+		}
+		switch {
+		case dir == "" && info.Name == c.work:
+			work = true
+		case info.IsDir && slices.Contains(subDirs, info.Name):
+			existingSubDirs = append(existingSubDirs, rel)
+		case !info.IsDir && slices.Contains(files, info.Name):
+			// Overwritten by WriteSeed
+		default:
+			others = append(others, rel)
+		}
+		return nil
+	})
+	mustNoError(t, err, "ListDir(%q) of Config.TestDir", c.path(dir))
+	for _, sub := range existingSubDirs {
+		_, subOthers := c.foreignEntries(t, sub)
+		others = append(others, subOthers...)
+	}
+	return work, others
 }
 
 func (c *conformance) checkStatInfo(t *testing.T, rel string, info *fs.FileInfo) {
@@ -1313,6 +1338,11 @@ func (c *conformance) testReadOnly(t *testing.T) {
 
 // cleanup removes everything the suite created below TestDir.
 func (c *conformance) cleanup(t *testing.T) {
+	if !c.testDirChecked {
+		// WriteSeed was skipped, for example because the deadline of the
+		// test binary was near, so TestDir may hold entries of others
+		t.Skip("WriteSeed didn't check that Config.TestDir holds only the entries of the suite, nothing is removed")
+	}
 	err := c.file("").RemoveDirContentsRecursive(c.ctx)
 	mustNoError(t, err, "removing the suite files below TestDir")
 	if !c.cfg.NoDirectories {
