@@ -257,7 +257,7 @@ Notes on the validation helpers:
   (such as Windows servers) may split paths on `\`, preventing names like
   `..\x` from escaping their directory. Its error message names the backend via
   `fsName` after `os.ErrInvalid` and ends with `reason`. Used by `ftpfs`,
-  `sftpfs`, `webdavfs`, and `smbfs`.
+  `sftpfs`, `webdavfs`, `smbfs`, and `onedrivefs`.
 - **`ValidateNoNUL`** rejects NUL bytes in paths or entry names (which no file
   system stores and which truncate C API or protocol strings). Its message
   starts with `subject` (such as `"sftpfs path"` or `"dropboxfs name"`) after

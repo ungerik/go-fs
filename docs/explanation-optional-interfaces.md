@@ -11,7 +11,7 @@ Backends differ enormously in what they can do natively.
 
 SFTP has real random access file handles, so `Truncate` is one call. S3 has
 none: an object is written whole, so truncating means download, cut, upload.
-Dropbox, S3, Azure Blob, and WebDAV can copy objects server-side. HTTP is
+Dropbox, OneDrive, S3, Azure Blob, and WebDAV can copy objects server-side. HTTP is
 read-only over `HEAD` and `GET`.
 
 Two obvious designs both fail:

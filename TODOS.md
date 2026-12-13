@@ -368,8 +368,9 @@ file, S3 stores checksums, so the hash wouldn't need a download.
 
 **Context:** `fs.DefaultContentHash` stays the Dropbox algorithm, computed
 from the content. Only Dropbox stores that algorithm; S3 (ETag, CRC64NVME
-and other checksums), Azure (Content-MD5 only for single-request uploads)
-and zip (CRC-32) store others, under conditions. Go can't compare function
+and other checksums), Azure (Content-MD5 only for single-request uploads),
+OneDrive and SharePoint (the `quickXorHash` of the `file` facet of every
+driveItem) and zip (CRC-32) store others, under conditions. Go can't compare function
 values, so the interface needs an algorithm name.
 
 **Effort:** M
@@ -864,6 +865,113 @@ the README workaround once a signed release is out.
 **Depends on:** An Apple Developer Program membership with a Developer ID
 Application certificate
 
+## New backends
+
+### Verify onedrivefs against OneDrive for Business and SharePoint
+
+**What:** Run the `onedrivefs` live tests with `ONEDRIVE_ACCESS_TOKEN` set
+against OneDrive for Business and a SharePoint document library
+(`ONEDRIVE_DRIVE=sites/<site ID>/drive`).
+
+**Why:** `TestConformanceOnline` passed against OneDrive Personal on
+2026-12-13, after four fixes for behavior the offline fake
+(`onedrivefs/fakegraph_test.go`) had modeled wrong: OneDrive takes a backslash
+for a path separator, answers an upload onto a folder with 501 `notSupported`,
+answers a `PATCH` of a missing path with 400 `invalidRequest` instead of 404,
+and resets download connections now and then. Business drives and SharePoint
+libraries run on SharePoint, not on the consumer OneDrive service, and may
+answer differently.
+
+**Context:** Compare the answers with OneDrive Personal: the status codes of an
+upload onto a folder or below a file, and of a `PATCH` of a missing path;
+whether `PATCH` moves and `POST /copy` fail on an existing name instead of
+auto-renaming; whether a case-only rename triggers a conflict; how copy
+monitors report completion (200 `completed` vs 303); whether a folder's ETag
+changes when a child is added (which would make `Remove` on an empty folder
+race-free); and the names SharePoint rejects that `ValidateName` must reject
+too, such as `.lock`, `desktop.ini`, `_vti_` and `forms` in a library root.
+A Graph Explorer token from a work account works for a quick run: consent to
+`Files.ReadWrite.All` (and `Sites.ReadWrite.All` for a SharePoint site).
+
+**Effort:** S
+**Priority:** P1
+**Depends on:** A Microsoft 365 test tenant
+
+### Metadata cache and change feed for onedrivefs
+
+**What:** An optional metadata cache like `dropboxfs.Options.CacheTimeout`,
+and `Watch` over delta queries.
+
+**Why:** Every `Stat` and listing in `onedrivefs` queries the server, and
+`File.Exists`, copies, and moves call `Stat` frequently. Graph throttles busy
+apps with 429.
+
+**Context:** The first version omits a cache on purpose: write paths check
+items on the server before deleting anything. A cache keyed by lowercased path
+must be invalidated on every write, as in `dropboxfs`. Delta queries
+(`/drives/{id}/root/delta`) report changes since a token; Business drives
+support them only at the root, so `Watch` would filter a single feed across
+all active watches.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** Verify onedrivefs against OneDrive for Business and SharePoint
+
+### Google Drive backend
+
+**What:** A backend module for My Drive and Shared Drives over the Google
+Drive API v3.
+
+**Why:** Google Drive has the most users of any file cloud, and Google
+Workspace has over 11 million paying organizations. The reasons a synced
+folder does not do are the same as for OneDrive.
+
+**Context:** Drive addresses files only by ID, so resolving a path takes
+one listing per directory level and needs a cache of path to ID, like
+`fileinfocache.go` of dropboxfs. Decide before implementing: one folder can
+hold several files with the same name (fail on an ambiguous path?), and
+Google Docs, Sheets and Slides have no bytes (skip them, or export them as
+PDF, DOCX or XLSX by option, with which size and name?). Service accounts
+start with an empty drive and see Shared Drives only as members; listings
+need `supportsAllDrives`, `includeItemsFromAllDrives` and `corpora`. Files
+carry `md5Checksum` and `sha256Checksum`, and the Changes API can back
+`Watch`. `google.golang.org/api/drive/v3` is in maintenance mode; a thin
+REST client keeps the module light.
+
+**Effort:** L
+**Priority:** P3
+**Depends on:** None; onedrivefs shows the shape of an OAuth backend
+
+### Box backend
+
+**What:** A backend module for Box over the Box Platform API.
+
+**Why:** Box (fiscal 2026 revenue $1.177 billion) is the document store of
+many enterprises in finance, insurance, healthcare and law, which choose it
+for permissions, retention and audit. Server-side workflows on those files
+have only the API.
+
+**Context:** Box addresses items only by ID; resolving a path walks the
+folder listings from the root folder `0` and needs a cache of path to ID.
+Names are unique within a folder (409 `item_name_in_use`), so a path is
+never ambiguous; check whether the comparison is case-insensitive. Simple
+uploads take up to 50 MB; chunked uploads take only files of 20 MB or more,
+with a part size set by the server, a SHA-1 digest per part, and the file
+size when the session is created, so a writer of unknown size has to buffer
+to a temporary file first. Native copy, move and rename, the events API for
+`Watch`, and the SHA-1 of each file for "Content hashes from metadata".
+Retention policies, legal holds and collaborator roles can refuse writes and
+deletes, and a delete moves to the trash. Auth: a Client Credentials Grant
+app with a service account, which an admin authorizes and which sees only
+the folders it is invited to as a collaborator. Box has no official Go SDK
+(`unofficialbox/box-open-go-sdk` is not affiliated); use a thin REST client.
+A free developer account allows live tests behind an environment variable.
+Check the rate limits before designing copy retries.
+
+**Effort:** L
+**Priority:** P3
+**Depends on:** None; onedrivefs shows the shape of an OAuth backend
+
 ## Completed
 
 ### Verify azureblobfs against real Azure
@@ -1020,6 +1128,31 @@ Done: `Options.Timeout`, `DefaultTimeout` 10 minutes, negative for none, limits 
 **Priority:** P1
 **Depends on:** None
 **Completed:** v1.0.0 (2026-12-03)
+
+### OneDrive and SharePoint backend
+
+**What:** A backend module `onedrivefs` with the URI prefix
+`onedrive://<drive id>` for OneDrive Personal, OneDrive for Business and
+SharePoint document libraries over the Microsoft Graph API.
+
+**Why:** Microsoft 365 has over 450 million paid commercial seats, and
+SharePoint libraries hold most company files. A synced local folder does not
+help on servers, with one OAuth grant per customer of a multi-tenant
+service, or with Files On-Demand placeholders.
+
+**Context:** Path-based addressing of Graph, a thin REST client on
+`net/http` and `golang.org/x/oauth2` instead of `msgraph-sdk-go`.
+
+Done: `onedrivefs` implements `WriteAll`, `Touch`, `RemoveAll`, `CopyFile`,
+`Move` and `ValidateName` natively and passes the conformance suite against
+an offline fake of the Graph API and against OneDrive Personal; the
+verification against OneDrive for Business and SharePoint and the metadata
+cache are open items above.
+
+**Effort:** L
+**Priority:** P2
+**Depends on:** None
+**Completed:** v1.1.0 (2026-12-13)
 
 ### Don't trust the S3 paginator on a truncated page without a token
 

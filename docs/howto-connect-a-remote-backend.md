@@ -16,7 +16,7 @@ from anywhere in your program.
 Get a separate backend module together with the core module, at the same version:
 
 ```bash
-go get unger.software/go-fs unger.software/go-fs/s3fs # or sftpfs, ftpfs, smbfs, webdavfs, azureblobfs, dropboxfs, gitfs
+go get unger.software/go-fs unger.software/go-fs/s3fs # or sftpfs, ftpfs, smbfs, webdavfs, azureblobfs, dropboxfs, onedrivefs, gitfs
 ```
 
 ## Quick reference
@@ -30,6 +30,7 @@ go get unger.software/go-fs unger.software/go-fs/s3fs # or sftpfs, ftpfs, smbfs,
 | [WebDAV](#webdav) | `.../webdavfs` | `New`, `NewAndRegister` | `webdav://[<user>@]<host><base path>` | Read/Write |
 | [Azure Blob](#azure-blob-storage) | `.../azureblobfs` | `New`, `NewAndRegister`, `NewFromConnectionString` | `azblob://<host>/<container>` | Read/Write |
 | [Dropbox](#dropbox) | `.../dropboxfs` | `New`, `NewAndRegister` | `dropbox://<account-id>` | Read/Write |
+| [OneDrive and SharePoint](#onedrive-and-sharepoint) | `.../onedrivefs` | `New`, `NewAndRegister` | `onedrive://<drive-id>` | Read/Write |
 | [HTTP](#http-read-only) | root (`.../httpfs`) | blank import, `New`, `NewAndRegister` | `http://`, `https://`, or custom | Read-only |
 | [Git](#git-repository-read-only) | `.../gitfs` | `New` | `git+<repo URL>@<ref>` | Read-only |
 
@@ -68,7 +69,8 @@ data, err := fs.File("prefix://host/path/file.txt").ReadAll(ctx)
 ```
 
 The arguments differ: `s3fs` takes a client and a bucket name, `azureblobfs` a
-container client, `dropboxfs` an access token. What is always true:
+container client, `dropboxfs` an access token, `onedrivefs` a drive and an
+`oauth2.TokenSource`. What is always true:
 
 1. **Register or you get nothing.** `New` and `Dial` create the file system
    without registering it; the `…AndRegister` variants also put it in the
@@ -410,6 +412,54 @@ account id without its `dbid:` part (`ID()` returns the account id with
 `dbid:`) — so build paths from `RootDir()` rather than hardcoding the URI. That is also
 why `New` and `fs.Register` are the usual pair; `dropboxfs.NewAndRegister` is
 for callers that know the account id.
+
+### OneDrive and SharePoint
+
+```go
+import (
+    "os"
+
+    "golang.org/x/oauth2/clientcredentials"
+
+    fs "unger.software/go-fs"
+    "unger.software/go-fs/onedrivefs"
+)
+
+credentials := &clientcredentials.Config{
+    ClientID:     clientID,
+    ClientSecret: os.Getenv("ONEDRIVE_CLIENT_SECRET"),
+    TokenURL:     "https://login.microsoftonline.com/" + tenantID + "/oauth2/v2.0/token",
+    Scopes:       []string{"https://graph.microsoft.com/.default"},
+}
+driveFS, err := onedrivefs.New(ctx, "sites/"+siteID+"/drive", credentials.TokenSource(ctx), nil)
+if err != nil {
+    return err
+}
+defer driveFS.Close()
+err = fs.Register(driveFS)
+if err != nil {
+    return err
+}
+
+err = driveFS.RootDir().Join("Reports", "2026.md").WriteAllString(ctx, "...")
+```
+
+The `drive` argument is a drive ID or a Graph API path like `me/drive`,
+`users/<id>/drive`, `sites/<id>/drive`, or `groups/<id>/drive`, so one backend
+covers OneDrive Personal, OneDrive for Business, and SharePoint document
+libraries. `onedrivefs` sends bearer tokens from the `oauth2.TokenSource` only
+to the Graph API—never to pre-authenticated download, upload-session, or
+copy-monitor URLs—so `Options.HTTPClient` must not authenticate requests
+itself. Set `Options.GraphURL` for national clouds.
+
+The prefix is discovered at construction: `onedrive://` followed by the drive
+ID (which `ID()` returns), so build paths from `RootDir()` rather than
+hardcoding the URI; `onedrivefs.NewAndRegister` is for callers that already
+know the drive ID. A writer from `OpenWriter` spools files larger than 4 MiB
+to a temporary file before uploading, because upload sessions require the
+size upfront; `WriteAll` uploads directly. See
+[onedrivefs/README.md](../onedrivefs/README.md) for app and delegated user
+token setup.
 
 ### HTTP (read-only)
 

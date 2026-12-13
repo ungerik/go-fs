@@ -5,6 +5,39 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses Go's `vMAJOR.MINOR.PATCH` tag scheme.
 
+## [v1.1.0] - 2026-12-13
+
+OneDrive and SharePoint document libraries join the backends. The new module
+passes the conformance suite against an offline fake of the Microsoft Graph
+API and against a live OneDrive Personal drive; OneDrive for Business and
+SharePoint have not yet been tested live.
+
+### Added
+
+- `onedrivefs`, a backend module for OneDrive Personal, OneDrive for Business,
+  and SharePoint document libraries over the Microsoft Graph API, with the
+  prefix `onedrive://<drive ID>`. `onedrivefs.New` takes a drive ID or a
+  Graph API drive path (such as `me/drive` or `sites/<site ID>/drive`) and an
+  `oauth2.TokenSource` (for example, from a Microsoft Entra ID
+  client-credentials app). Bearer tokens are sent only to the Graph API, never
+  to pre-authenticated download, upload-session, or copy-monitor URLs, and
+  those URLs are redacted from errors. Moves and copies run server-side, files
+  larger than 4 MiB use upload sessions, throttled requests are retried after
+  their `Retry-After` delay or exponential backoff, reads are retried after
+  a connection reset, paths with a backslash (which OneDrive takes for a
+  separator) or invalid UTF-8 are rejected, and `ValidateName` rejects names
+  OneDrive and SharePoint do not allow. A move or copy never deletes its
+  source: existing destination files are replaced only at their checked ETag,
+  and a destination the server treats as an alias of the source is renamed (or
+  treated as a no-op for copy) rather than deleted.
+
+### Changed
+
+- Updated the dependencies of every module within `go 1.26.0`, among them
+  `golang.org/x/net` v0.65.0, `golang.org/x/crypto` v0.61.0,
+  `golang.org/x/sys` v0.51.0, `golang.org/x/oauth2` v0.38.0, the AWS SDK
+  (`service/s3` v1.118.1) and Azure `azcore` v1.24.1.
+
 ## [v1.0.3] - 2026-12-13
 
 A patch release for dropboxfs, now tested against the live Dropbox API, and
