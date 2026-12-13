@@ -86,8 +86,8 @@ func TestConformanceOnline(t *testing.T) {
 // TestValidateNameOnline checks against a real Dropbox account that
 // ValidateName rejects exactly the names that the API refuses of the
 // names that the Dropbox apps don't sync, like the files that Windows and
-// macOS create in every folder, so a copy of such a folder fails before
-// it writes anything. Every name that ValidateName accepts must be
+// macOS create in every folder, and of names with a backslash or a trailing
+// space, so a copy of such a folder fails before it writes anything. Every name that ValidateName accepts must be
 // written and listed with that name.
 func TestValidateNameOnline(t *testing.T) {
 	_, dbfs, testDir := newOnlineRunDir(t)
@@ -102,6 +102,8 @@ func TestValidateNameOnline(t *testing.T) {
 		"~$document.docx", "~$", "a~$b.txt",
 		".~lock.document.odt#", ".~", "a.~b",
 		"~document.tmp", "~document.TMP", "~document.txt", "document.tmp", "~.tmp",
+		// Refused with path/malformed_path
+		`back\slash.txt`, "trailing ",
 	}
 	var written []string
 	for _, name := range names {

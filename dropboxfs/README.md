@@ -242,8 +242,10 @@ go test -v -timeout 30m -run 'Online' ./...
 
 The live suite makes thousands of API calls and can take longer than the
 10 minute default timeout of `go test`. If the time runs short, the suite
-skips its remaining checks, still removes its run directory, and fails with
-an error asking for a longer `-timeout`.
+usually skips its remaining checks, still removes its run directory, and
+fails with an error asking for a longer `-timeout`. A run that panics on the
+timeout leaves its run directory behind; the next run removes it once it is
+older than 24 hours.
 
 If the tests fail with `expired_access_token`, generate a new token. If they
 fail with `missing_scope`, enable the missing scope from the table above and

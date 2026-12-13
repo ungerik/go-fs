@@ -405,7 +405,7 @@ func TestRunConformance_DetectsViolations(t *testing.T) {
 }
 
 // TestRunConformance_DeadlineNear runs the suite in a subprocess whose
-// deadline leaves less than deadlineReserve: it must skip its sub-tests,
+// deadline leaves less than its deadlineReserve: it must skip its sub-tests,
 // fail with an error that asks for a longer -timeout instead of panicking
 // when the time is up, and still run Close. Cleanup must remove nothing,
 // because the skipped WriteSeed didn't check that TestDir holds only the
@@ -431,23 +431,34 @@ func TestRunConformance_DeadlineNear(t *testing.T) {
 	checkFalse(t, strings.Contains(string(output), foreignEntryRemoved), "Cleanup must not remove an entry that is not the suite's:\n%s", output)
 }
 
+// TestRunConformance_ShortTimeout runs a suite that takes milliseconds
+// in a subprocess with a -timeout of 20 seconds, shorter than the reserve
+// of a minute that the deadline guard keeps for a slow file system:
+// the guard must scale the reserve down and let the suite pass.
+//
+// Value: protects=fast suites pass under short timeouts like the 30s default of editors; fails_when=the reserve of the deadline guard is fixed at a minute; why_new=the other deadline tests use the default -timeout of 10m; seam=none; no_claim=slow remote file systems
+func TestRunConformance_ShortTimeout(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestRunConformance_Leftovers$", "-test.count=1", "-test.timeout=20s")
+	output, err := cmd.CombinedOutput()
+	checkNoError(t, err, "the suite must pass with a short -timeout:\n%s", output)
+	checkEqual(t, time.Minute, deadlineReserve(time.Hour), "the reserve of a long deadline")
+	checkEqual(t, 2*time.Second, deadlineReserve(20*time.Second), "the reserve of a short deadline")
+}
+
 // TestRunConformance_DeadlineEstimate checks the estimate of the deadline
 // guard of conformance.run: run records the longest top level sub-test,
-// and the deadline is near when it leaves less than that plus
-// deadlineReserve, so a slow sub-test of a remote file system can't
-// run past the deadline and skip the Cleanup sub-test.
+// and the deadline is near when it leaves less than that plus the
+// reserve, so a slow sub-test of a remote file system can't run past
+// the deadline and skip the Cleanup sub-test.
 //
-// Value: protects=a slow sub-test can't run past -timeout and skip Cleanup; fails_when=deadlineNear ignores the longest sub-test or run stops recording it; why_new=TestRunConformance_DeadlineNear only triggers on deadlineReserve alone; seam=none; no_claim=the exact reserve value
+// Value: protects=a slow sub-test can't run past -timeout and skip Cleanup; fails_when=deadlineNear ignores the longest sub-test or run stops recording it; why_new=TestRunConformance_DeadlineNear only triggers on the reserve alone; seam=none; no_claim=the exact reserve value
 func TestRunConformance_DeadlineEstimate(t *testing.T) {
 	deadline, ok := t.Deadline()
 	if !ok {
 		t.Skip("the test binary has no deadline (-timeout 0)")
 	}
-	if time.Until(deadline) < 2*deadlineReserve {
-		t.Skip("the deadline of the test binary is too near for this test")
-	}
-	c := &conformance{t: t, names: map[*testing.T]string{}}
-	checkFalse(t, c.deadlineNear(), "a deadline further away than deadlineReserve must not be near")
+	c := &conformance{t: t, names: map[*testing.T]string{}, reserve: deadlineReserve(time.Until(deadline))}
+	checkFalse(t, c.deadlineNear(), "a deadline further away than the reserve must not be near")
 
 	c.run(t, "Slow", func(t *testing.T) { time.Sleep(10 * time.Millisecond) })
 	checkTrue(t, c.longest >= 10*time.Millisecond, "run must record the duration of a top level sub-test, got %s", c.longest)
@@ -471,7 +482,7 @@ func TestDeadlineNearHelper(t *testing.T) {
 	if os.Getenv("FSTEST_DEADLINE_NEAR") == "" {
 		t.Skip("only runs in the subprocess of TestRunConformance_DeadlineNear")
 	}
-	deadlineReserve = 2 * time.Hour
+	deadlineReserve = func(time.Duration) time.Duration { return 2 * time.Hour }
 	ref, testDir := newMemMock("/")
 	foreign := ref.CleanPath(testDir, "not-the-suites.txt")
 	mustNoError(t, ref.WriteAll(t.Context(), foreign, []byte("x"), 0), "WriteAll(%q)", foreign)

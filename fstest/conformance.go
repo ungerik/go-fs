@@ -272,6 +272,9 @@ func RunConformance(t *testing.T, fileSystem fs.FileSystem, cfg Config) {
 		names: map[*testing.T]string{},
 		work:  cfg.Seed.unusedName("fstest-work"),
 	}
+	if deadline, ok := t.Deadline(); ok {
+		c.reserve = deadlineReserve(time.Until(deadline))
+	}
 	c.readable, c.writable = fileSystem.ReadableWritable()
 	c.writeFS, _ = fileSystem.(fs.WriteFileSystem)
 	if c.writable {
@@ -364,15 +367,23 @@ type conformance struct {
 
 	// longest is the duration of the longest top level sub-test so far
 	longest time.Duration
+	// reserve is the time that the deadline of the test binary must leave
+	// after the longest top level sub-test so far, see deadlineReserve
+	reserve time.Duration
 	// outOfTime is set when the first top level sub-test was skipped
 	// because the deadline of the test binary was too close
 	outOfTime bool
 }
 
-// deadlineReserve is the time that the deadline of the test binary
+// deadlineReserve returns the time that the deadline of the test binary
 // (go test -timeout) must leave for the Cleanup and Close sub-tests
-// after the longest top level sub-test so far, see conformance.run.
-var deadlineReserve = time.Minute
+// after the longest top level sub-test so far, see conformance.run,
+// from the time that the deadline left when the suite started:
+// a tenth of it, at most a minute, so a suite that takes milliseconds
+// also passes with a short -timeout.
+var deadlineReserve = func(timeLeft time.Duration) time.Duration {
+	return min(time.Minute, timeLeft/10)
+}
 
 // alwaysRun are the top level sub-tests that run even when the deadline
 // of the test binary is near, so the suite removes its files.
@@ -385,7 +396,8 @@ var alwaysRun = map[string]bool{"Cleanup": true, "Close": true}
 // so far took plus deadlineReserve, because a test binary that runs out of
 // time panics without running the Cleanup sub-test, which removes the
 // files of the suite. The suite then fails with an error that asks for
-// a longer -timeout. Cleanup and Close always run, but if WriteSeed was
+// a longer -timeout. This is an estimate: a sub-test that takes longer
+// than the longest one before it plus the reserve still runs out of time. Cleanup and Close always run, but if WriteSeed was
 // skipped Cleanup removes only the work directory of the suite, because
 // only WriteSeed checks that TestDir holds only the entries of the suite.
 func (c *conformance) run(t *testing.T, name string, test func(*testing.T)) bool {
@@ -421,10 +433,10 @@ func (c *conformance) run(t *testing.T, name string, test func(*testing.T)) bool
 }
 
 // deadlineNear reports if the deadline of the test binary leaves less time
-// than the longest top level sub-test so far took plus deadlineReserve.
+// than the longest top level sub-test so far took plus c.reserve.
 func (c *conformance) deadlineNear() bool {
 	deadline, ok := c.t.Deadline()
-	return ok && time.Until(deadline) < c.longest+deadlineReserve
+	return ok && time.Until(deadline) < c.longest+c.reserve
 }
 
 // isLocalFS reports if the file system under test is fs.Local,

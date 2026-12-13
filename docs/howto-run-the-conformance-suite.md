@@ -135,7 +135,9 @@ Against a slow remote service the suite can need more than the 10 minute
 default timeout of `go test`; pass a longer one like `-timeout 30m`. If the
 time runs short, the suite skips its remaining sub-tests, still runs
 `Cleanup` and `Close`, and fails with an error asking for a longer `-timeout`
-instead of panicking with its files left in `TestDir`.
+instead of panicking with its files left in `TestDir`. It estimates the time
+from its slowest sub-test so far, so a sub-test much slower than all before
+it can still run out of time.
 
 ### 5. Opt out of a check temporarily
 
