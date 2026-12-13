@@ -148,9 +148,10 @@ the contract that broke.
 When the deadline of the test binary (`go test -timeout`) leaves less time
 than the longest top-level sub-test so far took plus one minute, the suite
 skips the remaining top-level sub-tests except `Cleanup` and `Close` and fails
-with an error asking for a longer `-timeout`. If `WriteSeed` was skipped,
-`Cleanup` removes nothing, because only `WriteSeed` checks that `TestDir` holds
-only the suite's entries.
+with an error asking for a longer `-timeout`. If `WriteSeed` was skipped, by
+the deadline or by `Config.Skip`, `Cleanup` removes only the suite's work
+directory, because only `WriteSeed` checks that `TestDir` holds only the
+suite's entries.
 
 | Sub-test         | Runs when                                                  | Checks |
 | ---------------- | ---------------------------------------------------------- | ------ |

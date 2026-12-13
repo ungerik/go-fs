@@ -92,6 +92,39 @@ func TestRunConformance_Leftovers(t *testing.T) {
 	RunConformance(t, ref, Config{TestDir: testDir, Seed: seed})
 }
 
+// TestRunConformance_SkippedWriteSeed runs the suite with WriteSeed
+// skipped by Config.Skip in a TestDir with an entry that is not the suite's:
+// Cleanup must keep that entry, because WriteSeed didn't check TestDir,
+// and remove only the work directory that the Write sub-test created.
+//
+// Value: protects=Cleanup neither deletes foreign entries nor leaves the work directory behind when WriteSeed is skipped; fails_when=Cleanup ignores testDirChecked or skips without removing the work directory; why_new=TestRunConformance_DeadlineNear skips WriteSeed before any write sub-test runs; seam=none; no_claim=remote backends
+func TestRunConformance_SkippedWriteSeed(t *testing.T) {
+	ctx := t.Context()
+	ref, testDir := newMemMock("/")
+	foreign := ref.CleanPath(testDir, "not-the-suites.txt")
+	mustNoError(t, ref.MakeAllDirs(testDir, 0), "MakeAllDirs")
+	mustNoError(t, ref.WriteAll(ctx, foreign, []byte("x"), 0), "WriteAll(%q)", foreign)
+	// The suite closes ref, so its removals are recorded
+	removed := map[string]bool{}
+	remove := ref.MockRemove
+	ref.MockRemove = func(filePath string) error {
+		removed[filePath] = true
+		return remove(filePath)
+	}
+
+	RunConformance(t, ref, Config{
+		TestDir: testDir,
+		Skip: func(name string) bool {
+			top, _, _ := strings.Cut(name, "/")
+			return top != "Write" && top != "Cleanup" && top != "Close"
+		},
+	})
+
+	checkFalse(t, removed[foreign] || removed[testDir], "Cleanup must keep the entry that is not the suite's")
+	work := ref.CleanPath(testDir, "fstest-work")
+	checkTrue(t, removed[work], "Cleanup must remove the work directory %q", work)
+}
+
 func parentPath(p string) string {
 	return p[:strings.LastIndexByte(p, '/')]
 }

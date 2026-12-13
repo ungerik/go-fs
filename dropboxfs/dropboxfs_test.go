@@ -112,6 +112,9 @@ func TestValidateNameOnline(t *testing.T) {
 			t.Errorf("Dropbox refuses the name %q that ValidateName accepts: %v", name, err)
 		case err == nil && validateErr != nil:
 			t.Errorf("ValidateName rejects the name %q that Dropbox writes: %v", name, validateErr)
+		case err != nil && !isNameRefusal(err):
+			// A rate limit or a network error doesn't show that Dropbox refuses the name
+			t.Errorf("writing the name %q that ValidateName rejects failed for another reason than the name: %v", name, err)
 		case err != nil:
 			t.Logf("Dropbox refuses the name %q that ValidateName rejects: %v", name, err)
 		default:
@@ -125,6 +128,13 @@ func TestValidateNameOnline(t *testing.T) {
 	})
 	require.NoError(t, err, "ListDir")
 	assert.ElementsMatch(t, written, listed, "ListDir must list the written names as they were written")
+}
+
+// isNameRefusal reports if err is the refusal of the Dropbox API
+// to store a name, path/disallowed_name or path/malformed_path.
+func isNameRefusal(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, files.WriteErrorDisallowedName) || strings.Contains(msg, files.WriteErrorMalformedPath)
 }
 
 // newOnlineRunDir returns the access token of DROPBOX_ACCESS_TOKEN,

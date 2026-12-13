@@ -356,7 +356,7 @@ type conformance struct {
 	workCreated bool
 	// testDirChecked is set when WriteSeed checked that TestDir holds
 	// only entries of the suite, only then the Cleanup sub-test removes
-	// the entries of TestDir
+	// the entries of TestDir, otherwise only the work directory
 	testDirChecked bool
 
 	namesMtx sync.Mutex
@@ -385,9 +385,9 @@ var alwaysRun = map[string]bool{"Cleanup": true, "Close": true}
 // so far took plus deadlineReserve, because a test binary that runs out of
 // time panics without running the Cleanup sub-test, which removes the
 // files of the suite. The suite then fails with an error that asks for
-// a longer -timeout. Cleanup and Close always run, but Cleanup removes
-// nothing if WriteSeed was skipped, because only WriteSeed checks that
-// TestDir holds only the entries of the suite.
+// a longer -timeout. Cleanup and Close always run, but if WriteSeed was
+// skipped Cleanup removes only the work directory of the suite, because
+// only WriteSeed checks that TestDir holds only the entries of the suite.
 func (c *conformance) run(t *testing.T, name string, test func(*testing.T)) bool {
 	t.Helper()
 	fullName := name
@@ -1340,8 +1340,12 @@ func (c *conformance) testReadOnly(t *testing.T) {
 func (c *conformance) cleanup(t *testing.T) {
 	if !c.testDirChecked {
 		// WriteSeed was skipped, for example because the deadline of the
-		// test binary was near, so TestDir may hold entries of others
-		t.Skip("WriteSeed didn't check that Config.TestDir holds only the entries of the suite, nothing is removed")
+		// test binary was near or by Config.Skip, so TestDir may hold
+		// entries of others: only the work directory of the suite is removed
+		if c.workCreated {
+			mustNoError(t, c.file(c.work).RemoveRecursive(c.ctx), "removing the work directory %q", c.work)
+		}
+		t.Skip("WriteSeed didn't check that Config.TestDir holds only the entries of the suite, only its work directory is removed")
 	}
 	err := c.file("").RemoveDirContentsRecursive(c.ctx)
 	mustNoError(t, err, "removing the suite files below TestDir")
