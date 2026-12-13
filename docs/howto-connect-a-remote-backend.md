@@ -375,7 +375,8 @@ lists one blob to check the container and the credentials;
 permission, and `Options.ReadOnly` rejects writes. The prefix is
 `azblob://<host>/<container>`. Directories are blob name prefixes with marker
 blobs like s3fs, `CopyFile` is a server-side copy, and `Touch` updates the
-modification time by setting blob metadata.
+modification time by setting the blob's content headers again (Set Blob
+Properties), which needs the read permission.
 
 ### Dropbox
 
