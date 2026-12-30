@@ -1,4 +1,4 @@
-go 1.26.0
+go 1.26.7
 
 // The replace directives below are written by gofs-require.sh: they replace
 // the go-fs version cmd/gofs requires with the module directories, because
