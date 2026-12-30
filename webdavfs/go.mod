@@ -1,6 +1,6 @@
 module unger.software/go-fs/webdavfs
 
-go 1.26.0
+go 1.26.7
 
 replace unger.software/go-fs => ..
 
